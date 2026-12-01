@@ -19,21 +19,29 @@
                         <label class="emby-checkbox-label"><input data-control="enabled" is="emby-checkbox" type="checkbox"> <span>Enable Podcast RSS</span></label>
                     </div>
                     <div class="inputContainer">
-                        <label>External base URL
-                            <input data-control="baseUrl" is="emby-input" type="url" placeholder="https://jellyfin.example.com/jellyfin" autocomplete="off">
-                        </label>
-                        <div class="fieldDescription">Include the Jellyfin base path if needed, without a trailing slash. HTTPS is required by default except on loopback.</div>
-                    </div>
-                    <div class="checkboxContainer">
-                        <label class="emby-checkbox-label"><input data-control="allowInsecureHttp" is="emby-checkbox" type="checkbox"> <span>Allow insecure HTTP</span></label>
-                        <div class="fieldDescription">Permits a non-loopback HTTP base URL. Use only on a trusted private network.</div>
-                    </div>
-                    <div class="inputContainer">
                         <label>Maximum RSS cache lifetime (seconds)
                             <input data-control="lifetime" is="emby-input" type="number" min="1" max="2592000" step="1" required>
                         </label>
                     </div>
                     <button data-control="saveSettings" is="emby-button" type="submit" class="raised button-submit emby-button">Save settings</button>
+                </form>
+                <form data-control="urlForm">
+                    <div class="inputContainer">
+                        <label>External base URL
+                            <input data-control="baseUrl" is="emby-input" type="url" placeholder="https://jellyfin.example.com/jellyfin" autocomplete="off" readonly aria-describedby="PodcastRSSUrlHelp PodcastRSSUrlStatus">
+                        </label>
+                        <div id="PodcastRSSUrlHelp" class="fieldDescription">Include the Jellyfin base path if needed, without a trailing slash. HTTPS is required by default except on loopback.</div>
+                    </div>
+                    <button data-control="editUrl" is="emby-button" type="button" class="raised emby-button">Edit URL</button>
+                    <div data-control="urlActions" hidden>
+                        <div class="checkboxContainer">
+                            <label class="emby-checkbox-label"><input data-control="allowInsecureHttp" is="emby-checkbox" type="checkbox"> <span>Allow insecure HTTP</span></label>
+                            <div class="fieldDescription">Permits a non-loopback HTTP base URL. Use only on a trusted private network.</div>
+                        </div>
+                        <button data-control="saveUrl" is="emby-button" type="submit" class="raised button-submit emby-button">Save URL</button>
+                        <button data-control="discardUrl" is="emby-button" type="button" class="raised emby-button">Discard changes</button>
+                    </div>
+                    <p id="PodcastRSSUrlStatus" data-control="urlStatus" role="status"></p>
                 </form>
             </fieldset>
             <fieldset data-control="feeds" disabled>
@@ -46,21 +54,24 @@
                 <legend data-control="editorHeading">Feed</legend>
                 <p data-control="editorStatus" role="status"></p>
                 <p data-control="selection"></p>
-                <form data-control="albumForm">
-                    <div class="selectContainer">
-                        <label>Music library
-                            <select data-control="library" is="emby-select" class="emby-select-withcolor emby-select"><option value="">All music libraries</option></select>
-                        </label>
-                    </div>
-                    <div class="inputContainer">
-                        <label>Search albums <input data-control="search" is="emby-input" type="search" autocomplete="off"></label>
-                    </div>
-                    <button is="emby-button" type="submit" class="raised emby-button">Search</button>
-                </form>
-                <p data-control="albumStatus" role="status"></p>
-                <ul data-control="albumList"></ul>
-                <button data-control="prev" is="emby-button" type="button" class="raised emby-button" disabled>Previous</button>
-                <button data-control="next" is="emby-button" type="button" class="raised emby-button" disabled>Next</button>
+                <button data-control="changeAlbum" is="emby-button" type="button" class="raised emby-button" aria-controls="PodcastRSSAlbumPicker" aria-expanded="false">Change album</button>
+                <div id="PodcastRSSAlbumPicker" data-control="albumPicker" hidden>
+                    <form data-control="albumForm">
+                        <div class="selectContainer">
+                            <label>Music library
+                                <select data-control="library" is="emby-select" class="emby-select-withcolor emby-select"><option value="">All music libraries</option></select>
+                            </label>
+                        </div>
+                        <div class="inputContainer">
+                            <label>Search albums <input data-control="search" is="emby-input" type="search" autocomplete="off"></label>
+                        </div>
+                        <button is="emby-button" type="submit" class="raised emby-button">Search</button>
+                    </form>
+                    <p data-control="albumStatus" role="status"></p>
+                    <ul data-control="albumList"></ul>
+                    <button data-control="prev" is="emby-button" type="button" class="raised emby-button" disabled>Previous</button>
+                    <button data-control="next" is="emby-button" type="button" class="raised emby-button" disabled>Next</button>
+                </div>
                 <form data-control="feedForm">
                     <div class="inputContainer">
                         <label>Slug <input data-control="slug" is="emby-input" type="text" pattern="[a-z0-9][a-z0-9\-]{0,63}" maxlength="64" required autocomplete="off"></label>
@@ -160,6 +171,7 @@
             const albums = new Map();
             let config = null;
             let editor = null;
+            let editingUrl = false;
             let albumRequest = 0;
             let currentOffset = 0;
             let busy = false;
@@ -206,10 +218,19 @@
 
             function updateControls() {
                 const readOnly = busy || stale || !config || Boolean(config.startupError);
-                control('settings').disabled = readOnly || Boolean(editor);
-                control('feeds').disabled = readOnly || Boolean(editor);
+                control('settings').disabled = busy || !config || Boolean(config.startupError) || Boolean(editor);
+                control('saveSettings').disabled = readOnly || editingUrl;
+                control('enabled').disabled = readOnly || editingUrl;
+                control('lifetime').disabled = readOnly || editingUrl;
+                control('editUrl').hidden = editingUrl;
+                control('editUrl').disabled = readOnly;
+                control('baseUrl').readOnly = !editingUrl || readOnly;
+                control('urlActions').hidden = !editingUrl;
+                control('saveUrl').disabled = readOnly;
+                control('allowInsecureHttp').disabled = readOnly;
+                control('feeds').disabled = readOnly || Boolean(editor) || editingUrl;
                 control('editor').disabled = readOnly || !editor;
-                control('reload').disabled = busy;
+                control('reload').disabled = busy || editingUrl;
             }
 
             function updateWarning() {
@@ -341,17 +362,18 @@
                 updateControls();
             }
 
-            async function loadConfig() {
+            async function loadConfig(preserveGlobalDraft = false) {
                 const response = await ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Plugins/' + pluginId + '/Configuration') });
                 const settings = parseConfig(await response.json());
                 refreshDegraded = response.headers.get('X-PodcastRSS-Refresh-Degraded') === 'true';
+                const enabledDirty = preserveGlobalDraft && config && control('enabled').checked !== config.enabled;
+                const lifetimeDirty = preserveGlobalDraft && config && control('lifetime').valueAsNumber !== config.rssCacheLifetimeSeconds;
                 config = settings;
                 stale = false;
                 closeEditor();
-                control('enabled').checked = config.enabled;
-                control('baseUrl').value = config.publicBaseUrl ?? '';
-                control('allowInsecureHttp').checked = Boolean(config.allowInsecureHttp);
-                control('lifetime').value = config.rssCacheLifetimeSeconds;
+                resetUrlEditor();
+                if (!enabledDirty) control('enabled').checked = config.enabled;
+                if (!lifetimeDirty) control('lifetime').value = config.rssCacheLifetimeSeconds;
                 updateWarning();
                 renderFeeds();
                 void loadAlbumNames(settings);
@@ -392,7 +414,7 @@
             }
 
             async function searchAlbums(offset) {
-                if (!editor || busy) return;
+                if (!editor || busy || control('albumPicker').hidden) return;
                 const request = ++albumRequest;
                 control('prev').disabled = true;
                 control('next').disabled = true;
@@ -446,6 +468,43 @@
                     control('slug').value = album.name.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64).replace(/-$/, '');
                 }
                 showSelection();
+                if (editor.original) {
+                    setAlbumPicker(false);
+                    control('changeAlbum').focus();
+                }
+            }
+
+            function setAlbumPicker(open) {
+                const toggle = control('changeAlbum');
+                toggle.textContent = open ? 'Hide album picker' : 'Change album';
+                toggle.setAttribute('aria-expanded', String(open));
+                control('albumPicker').hidden = !open;
+                if (open) {
+                    void searchAlbums(0);
+                    control('search').focus();
+                } else {
+                    ++albumRequest;
+                }
+            }
+
+            function resetUrlEditor() {
+                editingUrl = false;
+                window.removeEventListener('beforeunload', warnBeforeUnload);
+                control('baseUrl').value = config.publicBaseUrl ?? '';
+                control('allowInsecureHttp').checked = Boolean(config.allowInsecureHttp);
+                control('urlStatus').textContent = '';
+                updateControls();
+            }
+
+            function urlChanged() {
+                return editingUrl && (control('baseUrl').value.trim() !== (config.publicBaseUrl ?? '') ||
+                    control('allowInsecureHttp').checked !== Boolean(config.allowInsecureHttp));
+            }
+
+            function warnBeforeUnload(event) {
+                if (!urlChanged()) return;
+                event.preventDefault();
+                event.returnValue = '';
             }
 
             function updateEditorFields() {
@@ -475,8 +534,9 @@
                 updateEditorFields();
                 updateControls();
                 showSelection();
-                void searchAlbums(0);
-                control('search').focus();
+                control('changeAlbum').hidden = !original;
+                setAlbumPicker(!original);
+                if (original) control('changeAlbum').focus();
             }
 
             function wireFeed(feed) {
@@ -548,14 +608,14 @@
                 void save(config.feeds.filter(item => item !== feed), config, 'Feed deleted.');
             }
 
-            function pendingSettings() {
-                return {
-                    enabled: control('enabled').checked,
-                    publicBaseUrl: control('baseUrl').value.trim() || null,
-                    allowInsecureHttp: control('allowInsecureHttp').checked,
-                    rssCacheLifetimeSeconds: control('lifetime').valueAsNumber,
-                    maxConcurrentStreams: config.maxConcurrentStreams
-                };
+            function saveUrl(event) {
+                event.preventDefault();
+                if (!editingUrl || busy || stale) return;
+                const allowInsecureHttp = control('allowInsecureHttp').checked;
+                if (allowInsecureHttp && !config.allowInsecureHttp &&
+                    !window.confirm(insecureHttpWarning + '\n\nAllow insecure HTTP?')) return;
+                const settings = { ...config, publicBaseUrl: control('baseUrl').value.trim() || null, allowInsecureHttp };
+                void save(config.feeds, settings, 'External base URL saved.', control('urlStatus'));
             }
 
             function save(feeds, settings, message, status) {
@@ -590,13 +650,14 @@
                 try {
                     await request();
                     committed = true;
-                    await loadConfig();
-                    control('status').textContent = message;
+                    await loadConfig(true);
+                    (status === control('urlStatus') ? status : control('status')).textContent = message;
                 } catch (error) {
                     if (committed) {
                         stale = true;
                         control('feedList').replaceChildren();
                         closeEditor();
+                        resetUrlEditor();
                         control('status').textContent = 'The change was saved, but committed settings could not be loaded. Reload settings before making another change.';
                     } else if (error?.status === 409) {
                         stale = true;
@@ -612,25 +673,44 @@
                 }
             }
 
-            page.addEventListener('pageshow', reload);
+            page.addEventListener('pageshow', () => {
+                if (!editingUrl) void reload();
+            });
+            page.addEventListener('viewbeforehide', () => {
+                if (urlChanged() && !busy) {
+                    window.alert('The external URL has unsaved changes. If you leave this page, the draft may be lost. The saved URL remains active.');
+                }
+            });
+            page.addEventListener('viewdestroy', () => window.removeEventListener('beforeunload', warnBeforeUnload));
+            control('editUrl').addEventListener('click', () => {
+                editingUrl = true;
+                control('urlStatus').textContent = 'Save or discard the URL changes to resume editing feeds.';
+                window.addEventListener('beforeunload', warnBeforeUnload);
+                updateControls();
+                control('baseUrl').focus();
+            });
+            control('discardUrl').addEventListener('click', () => {
+                resetUrlEditor();
+                (stale ? control('reload') : control('editUrl')).focus();
+            });
+            control('urlForm').addEventListener('submit', saveUrl);
             control('reload').addEventListener('click', () => {
                 if (!editor || window.confirm('Reload settings and discard unsaved feed changes?')) void reload();
             });
             control('globalForm').addEventListener('submit', event => {
                 event.preventDefault();
-                if (editor || !config) return;
-                const settings = pendingSettings();
+                if (editingUrl || editor || !config) return;
+                const settings = { ...config, enabled: control('enabled').checked, rssCacheLifetimeSeconds: control('lifetime').valueAsNumber };
                 let feeds = config.feeds;
                 if (settings.enabled && !config.enabled && feeds.some(feed => feed.enabled && feed.authMode === 'none')) {
                     if (!window.confirm(exposure + '\n\nEnable Podcast RSS?')) return;
                     feeds = feeds.map(feed => feed.enabled && feed.authMode === 'none' ? { ...feed, acknowledgeNoAuth: true } : feed);
                 }
-                if (settings.allowInsecureHttp && !config.allowInsecureHttp &&
-                    !window.confirm(insecureHttpWarning + '\n\nAllow insecure HTTP?')) return;
                 void save(feeds, settings, 'Settings saved.');
             });
             control('add').addEventListener('click', () => openEditor(null));
             control('cancel').addEventListener('click', closeEditor);
+            control('changeAlbum').addEventListener('click', () => setAlbumPicker(control('albumPicker').hidden));
             control('feedForm').addEventListener('submit', saveEditor);
             control('authMode').addEventListener('change', updateEditorFields);
             control('datePolicy').addEventListener('change', updateEditorFields);
