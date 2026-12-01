@@ -227,8 +227,10 @@
             }
 
             function describeAlbumId(id) {
-                const album = albums.get(guid(id));
-                return album ? describeAlbum(album) : id;
+                const key = guid(id);
+                const album = albums.get(key);
+                if (album) return describeAlbum(album);
+                return albums.has(key) ? 'Album name unavailable (' + id + ')' : 'Looking up album name…';
             }
 
             function showSelection() {
@@ -269,7 +271,7 @@
                     const type = feed.type === 'serial' ? 'Serial' : 'Episodic';
                     row.append(
                         textElement('p', 'Feed type: ' + type),
-                        textElement('p', 'Status: ' + state),
+                        textElement('p', 'Publishing: ' + state),
                         textElement('p', 'Authentication: ' + access)
                     );
                     const url = subscriptionUrl(feed);
@@ -316,6 +318,13 @@
                         }
                     } catch {
                         // An administrator with restricted library access can still manage a feed by its configured ID.
+                    }
+                    if (config !== settings) return;
+                    for (const id of ids.slice(index, index + 50)) {
+                        if (!albums.has(id)) {
+                            albums.set(id, null);
+                            loaded = true;
+                        }
                     }
                 }
                 if (loaded && config === settings) {
