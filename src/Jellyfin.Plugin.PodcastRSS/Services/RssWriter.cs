@@ -28,7 +28,10 @@ internal static class RssWriter
             Text(xml, "title", feed.Title ?? album.Title);
             Text(xml, "description", feed.Description ?? Nonempty(album.Description) ?? album.Title);
             xml.WriteElementString("link", self);
-            xml.WriteElementString("language", feed.Language);
+            if (feed.Language is { } language)
+            {
+                xml.WriteElementString("language", language);
+            }
             xml.WriteStartElement("atom", "link", Atom);
             xml.WriteAttributeString("href", self);
             xml.WriteAttributeString("rel", "self");

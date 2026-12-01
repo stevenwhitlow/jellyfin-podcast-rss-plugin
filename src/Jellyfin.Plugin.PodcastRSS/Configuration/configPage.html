@@ -92,10 +92,33 @@
                         <label>Author override <input data-control="author" is="emby-input" type="text"></label>
                     </div>
                     <div class="inputContainer">
-                        <label>Language <input data-control="language" is="emby-input" type="text" placeholder="en-ca"></label>
+                        <label>Language (optional) <input data-control="language" is="emby-input" type="text" placeholder="e.g. en-CA" maxlength="35"></label>
                     </div>
-                    <div class="inputContainer">
-                        <label>Apple Podcasts category <input data-control="category" is="emby-input" type="text" maxlength="100" placeholder="History"></label>
+                    <div class="selectContainer">
+                        <label>Apple Podcasts category
+                            <select data-control="category" is="emby-select" class="emby-select-withcolor emby-select">
+                                <option value="">None</option>
+                                <option>Arts</option>
+                                <option>Business</option>
+                                <option>Comedy</option>
+                                <option>Education</option>
+                                <option>Fiction</option>
+                                <option>Government</option>
+                                <option>Health &amp; Fitness</option>
+                                <option>History</option>
+                                <option>Kids &amp; Family</option>
+                                <option>Leisure</option>
+                                <option>Music</option>
+                                <option>News</option>
+                                <option>Religion &amp; Spirituality</option>
+                                <option>Science</option>
+                                <option>Society &amp; Culture</option>
+                                <option>Sports</option>
+                                <option>Technology</option>
+                                <option>True Crime</option>
+                                <option>TV &amp; Film</option>
+                            </select>
+                        </label>
                     </div>
                     <div class="selectContainer">
                         <label>Explicit content

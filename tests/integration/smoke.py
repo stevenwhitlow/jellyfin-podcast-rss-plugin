@@ -203,12 +203,13 @@ def smoke(options, root):
         page, _ = document(lookup + '?limit=1', admin)
         assert page['hasMore'] and len(page['items']) == 1
         first = dict(albumId=ids[show.name], slug='history', enabled=True, authMode='token', token='ignored',
-                     type='serial', language='en-ca', datePolicy='track-order', dateAnchor='2000-01-01T00:00:00Z')
+                     type='serial', datePolicy='track-order', dateAnchor='2000-01-01T00:00:00Z')
         second = dict(albumId=ids[other.name], slug='other', enabled=True, authMode='none', type='episodic',
                       language='en-ca', datePolicy='metadata')
         update = dict(revision=old['revision'], enabled=True, publicBaseUrl=origin, feeds=[first, second])
         request(config_route, 400, 'POST', update, admin)
         second['acknowledgeNoAuth'] = True
+        request(config_route, 400, 'POST', {**update, 'feeds': [{**first, 'language': 'en_CA'}, second]}, admin)
         request(config_route, 204, 'POST', update, admin)
         current = config_get(admin)
         secret = feeds(current)[0]['token']
@@ -220,6 +221,7 @@ def smoke(options, root):
         def check(*args, **kwargs):
             return request(authorized, *args, **kwargs)
         clean_xml = ET.fromstring(request(clean, 200)[2])
+        assert clean_xml.findtext('./channel/language') == 'en-ca'
         assert all('?' not in element.attrib['url'] for element in clean_xml.findall('.//enclosure'))
         request(clean + '?token=' + secret, 404)
         request(rss, 404)
@@ -311,7 +313,7 @@ def smoke(options, root):
         assert persisted['allowInsecureHttp'] and persisted['publicBaseUrl'] == insecure_base
         request(config_route, 409, 'POST', current, admin)
         request(authorized, 404)
-        request(new_url, 200)
+        assert ET.fromstring(request(new_url, 200)[2]).find('./channel/language') is None
         request(config_route, 400, 'POST', {**persisted, 'allowInsecureHttp': False}, admin)
         secure_base = 'https://podcast.example' + base_path
         request(config_route, 204, 'POST', {**persisted, 'allowInsecureHttp': False, 'publicBaseUrl': secure_base}, admin)

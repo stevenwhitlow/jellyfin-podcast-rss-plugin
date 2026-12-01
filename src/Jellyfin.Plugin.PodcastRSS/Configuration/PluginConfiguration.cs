@@ -56,7 +56,7 @@ public sealed class FeedConfigurationEntry
 }
 
 public sealed record FeedDefinition(Guid Id, string Slug, Guid AlbumId, bool Enabled, string AuthMode, string? Token,
-    string Type, string Language, string DatePolicy, DateTimeOffset? DateAnchor, bool? Explicit,
+    string Type, string? Language, string DatePolicy, DateTimeOffset? DateAnchor, bool? Explicit,
     string? Category, string? Title, string? Description, string? Author);
 
 public sealed record FeedSettings(long Revision, Guid InstanceId, bool Enabled, string PublicBaseUrl,
