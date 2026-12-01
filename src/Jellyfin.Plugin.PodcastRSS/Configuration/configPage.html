@@ -152,7 +152,8 @@
             const control = name => page.querySelector('[data-control="' + name + '"]');
             const pluginId = '8c56bacb-8850-4fd6-a953-2f46062b639e';
             const pageSize = 20;
-            const overrideFields = ['title', 'description', 'author', 'language', 'category'];
+            const advancedOverrides = ['title', 'description', 'author'];
+            const overrideFields = [...advancedOverrides, 'language', 'category'];
             const feedFields = ['slug', 'albumId', 'enabled', 'authMode', 'type', 'datePolicy', 'dateAnchor', 'explicit', ...overrideFields];
             const exposure = 'Anyone who can reach any Jellyfin ingress can read this feed and download its episodes. Confirm that every ingress is restricted to trusted networks.';
             const insecureHttpWarning = 'HTTP is unencrypted. Anyone who can observe the connection can read the feed and audio. They can also copy and reuse any feed token until you rotate it.';
@@ -445,7 +446,8 @@
                 control('editorHeading').textContent = original ? 'Edit feed' : 'Add feed';
                 control('editorStatus').textContent = '';
                 control('editor').hidden = false;
-                control('advancedMetadata').open = false;
+                control('advancedMetadata').open = original?.datePolicy === 'track-order' ||
+                    advancedOverrides.some(name => Boolean(original?.[name]?.trim()));
                 control('feedEnabled').checked = original?.enabled ?? true;
                 control('slug').value = original?.slug ?? '';
                 control('authMode').value = original?.authMode ?? 'token';
