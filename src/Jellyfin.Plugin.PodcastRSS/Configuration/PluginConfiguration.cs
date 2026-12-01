@@ -13,6 +13,7 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     public Guid InstanceId { get; set; }
     public bool Enabled { get; set; }
     public string PublicBaseUrl { get; set; } = string.Empty;
+    public bool AllowInsecureHttp { get; set; }
     public int RssCacheLifetimeSeconds { get; set; } = 43200;
     public int MaxConcurrentStreams { get; set; } = 8;
     public FeedConfigurationEntry?[]? Feeds { get; set; }

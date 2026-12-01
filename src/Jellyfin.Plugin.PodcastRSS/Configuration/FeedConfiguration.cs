@@ -102,7 +102,7 @@ public sealed class FeedConfiguration
                 entries.Add(entry);
             }
 
-            var candidate = new PluginConfiguration { SchemaVersion = 1, Revision = checked(_stored.Revision!.Value + 1), InstanceId = _stored.InstanceId, Enabled = input.Enabled, PublicBaseUrl = input.PublicBaseUrl ?? string.Empty, RssCacheLifetimeSeconds = input.RssCacheLifetimeSeconds, MaxConcurrentStreams = input.MaxConcurrentStreams, Feeds = entries.ToArray() };
+            var candidate = new PluginConfiguration { SchemaVersion = 1, Revision = checked(_stored.Revision!.Value + 1), InstanceId = _stored.InstanceId, Enabled = input.Enabled, PublicBaseUrl = input.PublicBaseUrl ?? string.Empty, AllowInsecureHttp = input.AllowInsecureHttp, RssCacheLifetimeSeconds = input.RssCacheLifetimeSeconds, MaxConcurrentStreams = input.MaxConcurrentStreams, Feeds = entries.ToArray() };
             ValidateStored(candidate);
             Commit(candidate);
         }
@@ -166,7 +166,13 @@ public sealed class FeedConfiguration
     {
         if (c.SchemaVersion != 1 || c.Revision is null or < 0 || c.InstanceId == Guid.Empty || c.Feeds is null || c.Feeds.Length > 1000) throw new ConfigurationException("Invalid configuration schema.");
         if (c.RssCacheLifetimeSeconds is < 1 or > 2592000 || c.MaxConcurrentStreams is < 1 or > 128) throw new ConfigurationException("Invalid cache or stream limit.");
-        if ((!string.IsNullOrEmpty(c.PublicBaseUrl) || c.Enabled) && !ValidBaseUrl(c.PublicBaseUrl)) throw new ConfigurationException("Public base URL must be HTTPS (HTTP is allowed only for loopback) and have a normalized path.");
+        if (!string.IsNullOrEmpty(c.PublicBaseUrl) || c.Enabled)
+        {
+            if (!ValidBaseUrl(c.PublicBaseUrl, out var url))
+                throw new ConfigurationException("External base URL must be an absolute HTTP or HTTPS URL with a normalized path.");
+            if (url.Scheme == Uri.UriSchemeHttp && !url.IsLoopback && !c.AllowInsecureHttp)
+                throw new ConfigurationException("Use HTTPS for the external base URL or enable Allow insecure HTTP. Loopback HTTP is allowed for development.");
+        }
         var slugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var ids = new HashSet<Guid>();
         var albums = new HashSet<Guid>();
@@ -188,20 +194,22 @@ public sealed class FeedConfiguration
         try { XmlConvert.VerifyXmlChars(value); return true; }
         catch (XmlException) { return false; }
     }
-    private static bool ValidBaseUrl(string? s)
+    private static bool ValidBaseUrl(string? s, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? url)
     {
+        url = null;
         if (string.IsNullOrEmpty(s) || s.Length > 2048 || s.EndsWith('/') || s.Any(ch => char.IsWhiteSpace(ch) || char.IsControl(ch))
             || s.Contains('\\') || s.Contains('?') || s.Contains('#')
             || !(s.StartsWith("https://", StringComparison.Ordinal) || s.StartsWith("http://", StringComparison.Ordinal))
             || !Uri.TryCreate(s, UriKind.Absolute, out var u) || string.IsNullOrEmpty(u.Host)
             || !string.IsNullOrEmpty(u.UserInfo) || u.Authority.Contains('@') || s.AsSpan(s.IndexOf("://", StringComparison.Ordinal) + 3).Contains('@')
-            || (u.Scheme != Uri.UriSchemeHttps && !(u.Scheme == Uri.UriSchemeHttp && u.IsLoopback))) return false;
+            || (u.Scheme != Uri.UriSchemeHttps && u.Scheme != Uri.UriSchemeHttp)) return false;
         var pathStart = s.IndexOf('/', s.IndexOf("://", StringComparison.Ordinal) + 3);
         if (pathStart >= 0)
         {
             var path = s[pathStart..];
             if (path.Contains("//", StringComparison.Ordinal) || path.Split('/').Any(p => Uri.UnescapeDataString(p) is "." or "..") || path.Contains('%')) return false;
         }
+        url = u;
         return true;
     }
     private static string NewToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -212,6 +220,6 @@ public sealed class FeedConfiguration
         catch (FormatException) { return false; }
     }
     private static FeedConfigurationEntry Copy(FeedConfigurationEntry f) => new() { FeedId = f.FeedId, Slug = f.Slug, AlbumId = f.AlbumId, Enabled = f.Enabled, AuthMode = f.AuthMode, Token = f.Token, Type = f.Type, Language = f.Language, DatePolicy = f.DatePolicy, DateAnchor = f.DateAnchor, Explicit = f.Explicit, Category = f.Category, Title = f.Title, Description = f.Description, Author = f.Author };
-    private static PluginConfiguration Clone(PluginConfiguration c) => new() { SchemaVersion = c.SchemaVersion, Revision = c.Revision, InstanceId = c.InstanceId, Enabled = c.Enabled, PublicBaseUrl = c.PublicBaseUrl, RssCacheLifetimeSeconds = c.RssCacheLifetimeSeconds, MaxConcurrentStreams = c.MaxConcurrentStreams, Feeds = c.Feeds?.Select(f => f is null ? null : Copy(f)).ToArray(), StartupError = c.StartupError };
+    private static PluginConfiguration Clone(PluginConfiguration c) => new() { SchemaVersion = c.SchemaVersion, Revision = c.Revision, InstanceId = c.InstanceId, Enabled = c.Enabled, PublicBaseUrl = c.PublicBaseUrl, AllowInsecureHttp = c.AllowInsecureHttp, RssCacheLifetimeSeconds = c.RssCacheLifetimeSeconds, MaxConcurrentStreams = c.MaxConcurrentStreams, Feeds = c.Feeds?.Select(f => f is null ? null : Copy(f)).ToArray(), StartupError = c.StartupError };
     private static FeedSettings Snapshot(PluginConfiguration c) => new(c.Revision!.Value, c.InstanceId, c.Enabled, c.PublicBaseUrl, c.RssCacheLifetimeSeconds, c.MaxConcurrentStreams, c.Feeds!.Select(f => f!).ToFrozenDictionary(f => f.Slug!, f => new FeedDefinition(f.FeedId!.Value, f.Slug!, f.AlbumId, f.Enabled, f.AuthMode!, f.Token, f.Type!, f.Language!, f.DatePolicy!, f.DateAnchor, f.Explicit, f.Category, f.Title, f.Description, f.Author), StringComparer.OrdinalIgnoreCase));
 }

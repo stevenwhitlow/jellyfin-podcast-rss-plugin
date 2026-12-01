@@ -177,6 +177,7 @@ def smoke(options, root):
         request('/PodcastRSS/history/rss.xml', 404)
         old = config_get(admin)
         assert not old['enabled'] and not old['feeds']
+        assert not old['allowInsecureHttp']
         request(config_route, 400, 'POST', b'null', admin)
         request(config_route, 400, 'POST', {'feeds': []}, admin)
         request(config_route, 400, 'POST', {'revision': old['revision']}, admin)
@@ -295,12 +296,27 @@ def smoke(options, root):
         finally:
             config_file.rmdir()
             config_file.write_bytes(saved)
+
+        insecure_base = 'http://192.0.2.10:8096' + base_path
+        insecure = {**rotated, 'publicBaseUrl': insecure_base}
+        request(config_route, 400, 'POST', insecure, admin)
+        assert config_get(admin)['revision'] == rotated['revision']
+        request(config_route, 204, 'POST', {**insecure, 'allowInsecureHttp': True}, admin)
+        assert config_get(admin)['allowInsecureHttp']
+        assert ET.fromstring(request(new_url, 200)[2]).findtext('./channel/link') == insecure_base + new_url
     with host():
         admin = log_in('podcast-admin')
-        assert config_get(admin)['instanceId'] == old['instanceId']
+        persisted = config_get(admin)
+        assert persisted['instanceId'] == old['instanceId']
+        assert persisted['allowInsecureHttp'] and persisted['publicBaseUrl'] == insecure_base
         request(config_route, 409, 'POST', current, admin)
         request(authorized, 404)
         request(new_url, 200)
+        request(config_route, 400, 'POST', {**persisted, 'allowInsecureHttp': False}, admin)
+        secure_base = 'https://podcast.example' + base_path
+        request(config_route, 204, 'POST', {**persisted, 'allowInsecureHttp': False, 'publicBaseUrl': secure_base}, admin)
+        assert not config_get(admin)['allowInsecureHttp']
+        assert ET.fromstring(request(new_url, 200)[2]).findtext('./channel/link') == secure_base + new_url
 
     saved = config_file.read_bytes()
     marker = b'<PluginConfiguration broken'

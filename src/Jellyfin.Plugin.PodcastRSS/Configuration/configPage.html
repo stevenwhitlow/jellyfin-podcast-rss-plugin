@@ -22,7 +22,11 @@
                         <label>External base URL
                             <input data-control="baseUrl" is="emby-input" type="url" placeholder="https://jellyfin.example.com/jellyfin" autocomplete="off">
                         </label>
-                        <div class="fieldDescription">Use HTTPS and include the Jellyfin base path if needed. No trailing slash. HTTP is for loopback development only.</div>
+                        <div class="fieldDescription">Include the Jellyfin base path if needed, without a trailing slash. HTTPS is required by default except on loopback.</div>
+                    </div>
+                    <div class="checkboxContainer">
+                        <label class="emby-checkbox-label"><input data-control="allowInsecureHttp" is="emby-checkbox" type="checkbox"> <span>Allow insecure HTTP</span></label>
+                        <div class="fieldDescription">Permits a non-loopback HTTP base URL. Use only on a trusted private network.</div>
                     </div>
                     <div class="inputContainer">
                         <label>Maximum RSS cache lifetime (seconds)
@@ -125,6 +129,7 @@
             const overrideFields = ['title', 'description', 'author', 'language', 'category'];
             const feedFields = ['slug', 'albumId', 'enabled', 'authMode', 'type', 'datePolicy', 'dateAnchor', 'explicit', ...overrideFields];
             const exposure = 'Anyone who can reach any Jellyfin ingress can read this feed and download its episodes. Confirm that every ingress is restricted to trusted networks.';
+            const insecureHttpWarning = 'HTTP is unencrypted. Anyone who can observe the connection can read the feed and audio. They can also copy and reuse any feed token until you rotate it.';
             const albums = new Map();
             let config = null;
             let editor = null;
@@ -159,7 +164,7 @@
 
             function parseConfig(raw) {
                 const settings = {};
-                for (const name of ['revision', 'enabled', 'publicBaseUrl', 'rssCacheLifetimeSeconds', 'maxConcurrentStreams', 'startupError']) {
+                for (const name of ['revision', 'enabled', 'publicBaseUrl', 'allowInsecureHttp', 'rssCacheLifetimeSeconds', 'maxConcurrentStreams', 'startupError']) {
                     settings[name] = read(raw, name);
                 }
                 settings.feeds = read(raw, 'feeds').map(rawFeed => {
@@ -184,6 +189,7 @@
                 const warning = control('warning');
                 warning.textContent = [
                     config?.startupError,
+                    config?.allowInsecureHttp ? 'Insecure HTTP is allowed. ' + insecureHttpWarning : '',
                     refreshDegraded ? 'Library event refresh is unavailable. RSS still refreshes when the cache lifetime expires.' : ''
                 ].filter(Boolean).join(' ');
                 warning.hidden = !warning.textContent;
@@ -303,6 +309,7 @@
                 closeEditor();
                 control('enabled').checked = config.enabled;
                 control('baseUrl').value = config.publicBaseUrl ?? '';
+                control('allowInsecureHttp').checked = Boolean(config.allowInsecureHttp);
                 control('lifetime').value = config.rssCacheLifetimeSeconds;
                 updateWarning();
                 renderFeeds();
@@ -502,6 +509,7 @@
                 return {
                     enabled: control('enabled').checked,
                     publicBaseUrl: control('baseUrl').value.trim() || null,
+                    allowInsecureHttp: control('allowInsecureHttp').checked,
                     rssCacheLifetimeSeconds: control('lifetime').valueAsNumber,
                     maxConcurrentStreams: config.maxConcurrentStreams
                 };
@@ -512,6 +520,7 @@
                     Revision: config.revision,
                     Enabled: settings.enabled,
                     PublicBaseUrl: settings.publicBaseUrl,
+                    AllowInsecureHttp: Boolean(settings.allowInsecureHttp),
                     RssCacheLifetimeSeconds: settings.rssCacheLifetimeSeconds,
                     MaxConcurrentStreams: settings.maxConcurrentStreams,
                     Feeds: feeds.map(wireFeed)
@@ -573,6 +582,8 @@
                     if (!window.confirm(exposure + '\n\nEnable Podcast RSS?')) return;
                     feeds = feeds.map(feed => feed.enabled && feed.authMode === 'none' ? { ...feed, acknowledgeNoAuth: true } : feed);
                 }
+                if (settings.allowInsecureHttp && !config.allowInsecureHttp &&
+                    !window.confirm(insecureHttpWarning + '\n\nAllow insecure HTTP?')) return;
                 void save(feeds, settings, 'Settings saved.');
             });
             control('add').addEventListener('click', () => openEditor(null));
