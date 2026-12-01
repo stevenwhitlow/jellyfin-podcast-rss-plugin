@@ -266,7 +266,12 @@
                     row.append(textElement('p', 'Album: ' + describeAlbumId(feed.albumId)));
                     const state = !feed.enabled ? 'Disabled' : !config.enabled ? 'Disabled globally' : 'Enabled';
                     const access = feed.authMode === 'token' ? 'Secret token' : feed.authMode === 'none' ? 'No authentication' : 'Invalid authentication';
-                    row.append(textElement('p', feed.type + ' · ' + state + ' · ' + access));
+                    const type = feed.type === 'serial' ? 'Serial' : 'Episodic';
+                    row.append(
+                        textElement('p', 'Feed type: ' + type),
+                        textElement('p', 'Status: ' + state),
+                        textElement('p', 'Authentication: ' + access)
+                    );
                     const url = subscriptionUrl(feed);
                     if (url) {
                         const label = textElement('label', 'Subscription URL ');
