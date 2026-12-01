@@ -83,15 +83,6 @@
                         </label>
                     </div>
                     <div class="inputContainer">
-                        <label>Show title override <input data-control="title" is="emby-input" type="text"></label>
-                    </div>
-                    <div class="inputContainer">
-                        <label>Show description override <textarea data-control="description" rows="3"></textarea></label>
-                    </div>
-                    <div class="inputContainer">
-                        <label>Author override <input data-control="author" is="emby-input" type="text"></label>
-                    </div>
-                    <div class="inputContainer">
                         <label>Language (optional) <input data-control="language" is="emby-input" type="text" placeholder="e.g. en-CA" maxlength="35"></label>
                     </div>
                     <div class="selectContainer">
@@ -125,18 +116,30 @@
                             <select data-control="explicit" is="emby-select" class="emby-select-withcolor emby-select"><option value="">Unspecified</option><option value="true">Yes</option><option value="false">No</option></select>
                         </label>
                     </div>
-                    <div class="selectContainer">
-                        <label>Episode dates
-                            <select data-control="datePolicy" is="emby-select" class="emby-select-withcolor emby-select"><option value="metadata">From Jellyfin metadata</option><option value="track-order">From disc and track order</option></select>
-                        </label>
-                        <div class="fieldDescription">Metadata dates use the track premiere date, then the Jellyfin date created, which can be the import date rather than the release date. Track order works best with a serial feed; playback order still depends on the podcast app.</div>
-                    </div>
-                    <div data-control="anchorGroup" class="inputContainer" hidden>
-                        <label>Fixed past date anchor (ISO 8601)
-                            <input data-control="dateAnchor" is="emby-input" type="text" placeholder="2000-01-01T00:00:00Z">
-                        </label>
-                        <div class="fieldDescription">Keep this date unchanged to preserve existing synthetic episode dates.</div>
-                    </div>
+                    <details data-control="advancedMetadata">
+                        <summary>Advanced metadata settings</summary>
+                        <div class="inputContainer">
+                            <label>Show title override <input data-control="title" is="emby-input" type="text"></label>
+                        </div>
+                        <div class="inputContainer">
+                            <label>Show description override <textarea data-control="description" rows="3"></textarea></label>
+                        </div>
+                        <div class="inputContainer">
+                            <label>Author override <input data-control="author" is="emby-input" type="text"></label>
+                        </div>
+                        <div class="selectContainer">
+                            <label>Episode dates
+                                <select data-control="datePolicy" is="emby-select" class="emby-select-withcolor emby-select"><option value="metadata">From Jellyfin metadata</option><option value="track-order">From disc and track order</option></select>
+                            </label>
+                            <div class="fieldDescription">Metadata dates use the track premiere date, then the Jellyfin date created, which can be the import date rather than the release date. Track order works best with a serial feed; playback order still depends on the podcast app.</div>
+                        </div>
+                        <div data-control="anchorGroup" class="inputContainer" hidden>
+                            <label>Fixed past date anchor (ISO 8601)
+                                <input data-control="dateAnchor" is="emby-input" type="text" placeholder="2000-01-01T00:00:00Z">
+                            </label>
+                            <div class="fieldDescription">Keep this date unchanged to preserve existing synthetic episode dates.</div>
+                        </div>
+                    </details>
                     <button is="emby-button" type="submit" class="raised button-submit emby-button">Save feed</button>
                     <button data-control="cancel" is="emby-button" type="button" class="raised emby-button">Cancel</button>
                 </form>
@@ -442,6 +445,7 @@
                 control('editorHeading').textContent = original ? 'Edit feed' : 'Add feed';
                 control('editorStatus').textContent = '';
                 control('editor').hidden = false;
+                control('advancedMetadata').open = false;
                 control('feedEnabled').checked = original?.enabled ?? true;
                 control('slug').value = original?.slug ?? '';
                 control('authMode').value = original?.authMode ?? 'token';
@@ -614,6 +618,7 @@
             control('feedForm').addEventListener('submit', saveEditor);
             control('authMode').addEventListener('change', updateEditorFields);
             control('datePolicy').addEventListener('change', updateEditorFields);
+            control('dateAnchor').addEventListener('invalid', () => { control('advancedMetadata').open = true; });
             control('albumForm').addEventListener('submit', event => {
                 event.preventDefault();
                 void searchAlbums(0);
