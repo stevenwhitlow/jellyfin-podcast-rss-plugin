@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Jellyfin.Plugin.PodcastRSS/Jellyfin.Plugin.PodcastRSS.csproj" />
+  <Project Path="tests/Jellyfin.Plugin.PodcastRSS.Tests/Jellyfin.Plugin.PodcastRSS.Tests.csproj" />
+</Solution>

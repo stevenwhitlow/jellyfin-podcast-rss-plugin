@@ -1,0 +1,142 @@
+using System.Collections.Frozen;
+using System.Reflection;
+using System.Xml.Linq;
+using MediaBrowser.Controller.Entities.Audio;
+using MediaBrowser.Controller.Library;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Jellyfin.Plugin.PodcastRSS.Tests;
+
+public sealed class FeedTests
+{
+    private const string Token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    private static readonly FeedDefinition Feed = new(Guid.NewGuid(), "show", Guid.NewGuid(), true, "token", Token,
+        "serial", "en-ca", "track-order", new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero), null, null, null, null, null);
+
+    private static FeedSettings Settings(FeedDefinition feed, long revision = 1) =>
+        new(revision, Guid.Parse("d05289b8-0e60-44c2-89eb-c40907b7d554"), true, "https://podcast.example/jellyfin", 10, 8,
+            new[] { feed }.ToFrozenDictionary(f => f.Slug));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("?token=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&token=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("?token=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB")]
+    [InlineData("?Token=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("?token=%41AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    public void InvalidQueryCannotAuthorizeFeed(string raw)
+    {
+        Assert.Null(FeedAccess.Authorize(Settings(Feed), "show", new QueryString(raw)));
+        Assert.NotNull(FeedAccess.Authorize(Settings(Feed), "show", new QueryString("?token=" + Token)));
+        var clean = Feed with { Token = null, AuthMode = "none" };
+        Assert.NotNull(FeedAccess.Authorize(Settings(clean), "show", QueryString.Empty));
+        Assert.Null(FeedAccess.Authorize(Settings(clean), "show", new QueryString("?token=" + Token)));
+    }
+
+    [Fact]
+    public void SerialDatesAndGuidsSurviveUrlChangesAndNewTracks()
+    {
+        var first = Episode(1, 1, "First <&📻\u0001");
+        var earlier = Episode(1, 0, "Unnumbered");
+        var later = Episode(2, 1, "Second disc");
+        var album = new PodcastAlbum(Feed.AlbumId, "Album & Author", null, null, true, [later, first]);
+        var initial = RssWriter.Build(Settings(Feed), Feed, album, DateTimeOffset.UnixEpoch.AddYears(56), default);
+        var rotated = Feed with { Token = "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" };
+        var rotatedSettings = Settings(rotated) with { PublicBaseUrl = "https://another.example" };
+        var newer = RssWriter.Build(rotatedSettings, rotated, album with { Episodes = [earlier, later, first] }, DateTimeOffset.UnixEpoch.AddYears(56), default);
+        Assert.NotEqual(initial.ETag, newer.ETag);
+        var oldItems = Parse(initial.Bytes).Elements("item").ToArray();
+        var newItems = Parse(newer.Bytes).Elements("item").ToArray();
+        Assert.Equal("First <&📻\uFFFD", (string?)oldItems[0].Element("title"));
+        Assert.Equal("Sat, 01 Jan 2000 00:01:00 GMT", (string?)oldItems[0].Element("pubDate"));
+        Assert.Equal(oldItems[0].Element("guid")!.Value, newItems[0].Element("guid")!.Value);
+        Assert.Equal(oldItems[0].Element("pubDate")!.Value, newItems[0].Element("pubDate")!.Value);
+        Assert.Null(oldItems[0].Element(XName.Get("episode", "http://www.itunes.com/dtds/podcast-1.0.dtd")));
+        Assert.Equal($"https://another.example/PodcastRSS/show/audio/{first.Id:N}?token={rotated.Token}",
+            (string?)newItems[0].Element("enclosure")!.Attribute("url"));
+        Assert.Equal("123", (string?)newItems[0].Element("enclosure")!.Attribute("length"));
+    }
+
+    [Fact]
+    public void MissingAndDuplicateNumbersNeverGetSyntheticDates()
+    {
+        var clean = Feed with { AuthMode = "none", Token = null };
+        var album = new PodcastAlbum(clean.AlbumId, "Show", null, null, false,
+            [Episode(1, 2, "Duplicate A"), Episode(1, 2, "Duplicate B"), Episode(null, 3, "No disc"), Episode(2, 1, "Valid")]);
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var result = RssWriter.Build(Settings(clean), clean, album, now, default);
+        Assert.Equal(result.Bytes, RssWriter.Build(Settings(clean), clean, album with { Episodes = album.Episodes.Reverse().ToArray() }, now, default).Bytes);
+        var channel = Parse(result.Bytes);
+        var dated = Assert.Single(channel.Elements("item"), item => item.Element("pubDate") is not null);
+        Assert.Equal("Valid", (string?)dated.Element("title"));
+        Assert.All(channel.Descendants("enclosure"), element => Assert.DoesNotContain("?", element.Attribute("url")!.Value));
+    }
+
+    [Fact]
+    public async Task CacheRejectsInFlightEntriesAcrossEventsExpiryAndRevisions()
+    {
+        var library = DispatchProxy.Create<ILibraryManager, EventLibrary>();
+        var source = (EventLibrary)(object)library;
+        var clock = new TestClock();
+        using var events = new LibraryEventInvalidator(library, NullLogger<LibraryEventInvalidator>.Instance);
+        await events.StartAsync(default);
+        var cache = new FeedCache(clock, events);
+        var settings = Settings(Feed);
+        var slot = cache.GetSlot(settings, Feed)!;
+        Assert.Null(cache.Find(slot, settings));
+        var cold = new FeedCache.Entry([1, 2], "etag", events.Generation, clock.GetTimestamp());
+        clock.Seconds = 2;
+        source.Change("ItemUpdated");
+        Assert.False(cache.Publish(slot, settings, cold));
+        var fresh = cold with { Generation = events.Generation, Started = clock.GetTimestamp() };
+        Assert.True(cache.Publish(slot, settings, fresh));
+        clock.Seconds = 11;
+        Assert.Same(fresh, cache.Find(slot, settings));
+        clock.Seconds = 12;
+        Assert.Null(cache.Find(slot, settings));
+        Assert.True(cache.Publish(slot, settings, fresh with { Started = clock.GetTimestamp() }));
+        source.Change("ItemRemoved");
+        Assert.Null(cache.Find(slot, settings));
+        cache.Advance(2);
+        Assert.Null(cache.GetSlot(settings, Feed));
+        Assert.False(cache.Publish(slot, settings, fresh));
+        var revision2 = Settings(Feed, 2);
+        Assert.NotSame(slot, cache.GetSlot(revision2, Feed));
+        await events.StopAsync(default);
+        var stopped = events.Generation;
+        source.Change("ItemAdded");
+        Assert.Equal(stopped, events.Generation);
+    }
+
+    private static PodcastEpisode Episode(int? disc, int track, string title) =>
+        new(Guid.NewGuid(), title, null, null, null, disc, track, TimeSpan.TicksPerSecond, 123, "audio/mpeg");
+
+    private static XElement Parse(byte[] bytes) => XDocument.Load(new MemoryStream(bytes)).Root!.Element("channel")!;
+
+    private sealed class TestClock : TimeProvider
+    {
+        public long Seconds { get; set; }
+        public override long TimestampFrequency => 1;
+        public override long GetTimestamp() => Seconds;
+    }
+
+    public class EventLibrary : DispatchProxy
+    {
+        private readonly Dictionary<string, EventHandler<ItemChangeEventArgs>> _handlers = [];
+
+        public void Change(string eventName)
+        {
+            if (_handlers.TryGetValue(eventName, out var handler)) { handler(this, new ItemChangeEventArgs { Item = new Audio() }); }
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            var name = targetMethod!.Name;
+            if (name.StartsWith("add_", StringComparison.Ordinal)) { _handlers.Add(name[4..], (EventHandler<ItemChangeEventArgs>)args![0]!); }
+            else if (name.StartsWith("remove_", StringComparison.Ordinal)) { _handlers.Remove(name[7..]); }
+            else { throw new InvalidOperationException(); }
+            return null;
+        }
+    }
+}

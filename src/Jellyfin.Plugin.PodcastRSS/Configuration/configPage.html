@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Podcast RSS</title>
+</head>
+<body>
+<div id="PodcastRSSConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+    <div data-role="content">
+        <div class="content-primary">
+            <h2>Podcast RSS</h2>
+            <p data-control="status" role="status"></p>
+            <p data-control="warning" role="alert" hidden></p>
+            <button data-control="reload" is="emby-button" type="button" class="raised emby-button">Reload settings</button>
+            <fieldset data-control="settings" disabled>
+                <legend>Settings</legend>
+                <form data-control="globalForm">
+                    <div class="checkboxContainer">
+                        <label class="emby-checkbox-label"><input data-control="enabled" is="emby-checkbox" type="checkbox"> <span>Enable Podcast RSS</span></label>
+                    </div>
+                    <div class="inputContainer">
+                        <label>External base URL
+                            <input data-control="baseUrl" is="emby-input" type="url" placeholder="https://jellyfin.example.com/jellyfin" autocomplete="off">
+                        </label>
+                        <div class="fieldDescription">Use HTTPS and include the Jellyfin base path if needed. No trailing slash. HTTP is for loopback development only.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label>Maximum RSS cache lifetime (seconds)
+                            <input data-control="lifetime" is="emby-input" type="number" min="1" max="2592000" step="1" required>
+                        </label>
+                    </div>
+                    <button data-control="saveSettings" is="emby-button" type="submit" class="raised button-submit emby-button">Save settings</button>
+                </form>
+            </fieldset>
+            <fieldset data-control="feeds" disabled>
+                <legend>Feeds</legend>
+                <p>Token-mode subscription URLs are credentials. Share them only with trusted listeners and clients.</p>
+                <button data-control="add" is="emby-button" type="button" class="raised emby-button">Add feed</button>
+                <div data-control="feedList"></div>
+            </fieldset>
+            <fieldset data-control="editor" hidden disabled>
+                <legend data-control="editorHeading">Feed</legend>
+                <p data-control="editorStatus" role="status"></p>
+                <p data-control="selection"></p>
+                <form data-control="albumForm">
+                    <div class="selectContainer">
+                        <label>Music library
+                            <select data-control="library" is="emby-select" class="emby-select-withcolor emby-select"><option value="">All music libraries</option></select>
+                        </label>
+                    </div>
+                    <div class="inputContainer">
+                        <label>Search albums <input data-control="search" is="emby-input" type="search" autocomplete="off"></label>
+                    </div>
+                    <button is="emby-button" type="submit" class="raised emby-button">Search</button>
+                </form>
+                <p data-control="albumStatus" role="status"></p>
+                <ul data-control="albumList"></ul>
+                <button data-control="prev" is="emby-button" type="button" class="raised emby-button" disabled>Previous</button>
+                <button data-control="next" is="emby-button" type="button" class="raised emby-button" disabled>Next</button>
+                <form data-control="feedForm">
+                    <div class="inputContainer">
+                        <label>Slug <input data-control="slug" is="emby-input" type="text" pattern="[a-z0-9][a-z0-9\-]{0,63}" maxlength="64" required autocomplete="off"></label>
+                    </div>
+                    <div class="checkboxContainer">
+                        <label class="emby-checkbox-label"><input data-control="feedEnabled" is="emby-checkbox" type="checkbox"> <span>Enable feed</span></label>
+                    </div>
+                    <div class="selectContainer">
+                        <label>Authentication
+                            <select data-control="authMode" is="emby-select" class="emby-select-withcolor emby-select">
+                                <option value="token">Secret token</option>
+                                <option value="none">None (trusted network only)</option>
+                            </select>
+                        </label>
+                    </div>
+                    <p data-control="noAuthWarning" hidden><strong>Anyone who can reach any Jellyfin ingress can read this feed and download its episodes.</strong> Only use this mode if every Jellyfin ingress is restricted to trusted networks by your firewall, reverse proxy or tailnet policy. The plugin does not enforce network membership.</p>
+                    <div class="selectContainer">
+                        <label>Feed type
+                            <select data-control="type" is="emby-select" class="emby-select-withcolor emby-select"><option value="episodic">Episodic</option><option value="serial">Serial</option></select>
+                        </label>
+                    </div>
+                    <div class="inputContainer">
+                        <label>Show title override <input data-control="title" is="emby-input" type="text"></label>
+                    </div>
+                    <div class="inputContainer">
+                        <label>Show description override <textarea data-control="description" rows="3"></textarea></label>
+                    </div>
+                    <div class="inputContainer">
+                        <label>Author override <input data-control="author" is="emby-input" type="text"></label>
+                    </div>
+                    <div class="inputContainer">
+                        <label>Language <input data-control="language" is="emby-input" type="text" placeholder="en-ca"></label>
+                    </div>
+                    <div class="inputContainer">
+                        <label>Apple Podcasts category <input data-control="category" is="emby-input" type="text" maxlength="100" placeholder="History"></label>
+                    </div>
+                    <div class="selectContainer">
+                        <label>Explicit content
+                            <select data-control="explicit" is="emby-select" class="emby-select-withcolor emby-select"><option value="">Unspecified</option><option value="true">Yes</option><option value="false">No</option></select>
+                        </label>
+                    </div>
+                    <div class="selectContainer">
+                        <label>Episode dates
+                            <select data-control="datePolicy" is="emby-select" class="emby-select-withcolor emby-select"><option value="metadata">From Jellyfin metadata</option><option value="track-order">From disc and track order</option></select>
+                        </label>
+                        <div class="fieldDescription">Metadata dates use the track premiere date, then the Jellyfin date created, which can be the import date rather than the release date. Track order works best with a serial feed; playback order still depends on the podcast app.</div>
+                    </div>
+                    <div data-control="anchorGroup" class="inputContainer" hidden>
+                        <label>Fixed past date anchor (ISO 8601)
+                            <input data-control="dateAnchor" is="emby-input" type="text" placeholder="2000-01-01T00:00:00Z">
+                        </label>
+                        <div class="fieldDescription">Keep this date unchanged to preserve existing synthetic episode dates.</div>
+                    </div>
+                    <button is="emby-button" type="submit" class="raised button-submit emby-button">Save feed</button>
+                    <button data-control="cancel" is="emby-button" type="button" class="raised emby-button">Cancel</button>
+                </form>
+            </fieldset>
+        </div>
+    </div>
+    <script>
+        (() => {
+            const page = document.querySelector('#PodcastRSSConfigPage');
+            const control = name => page.querySelector('[data-control="' + name + '"]');
+            const pluginId = '8c56bacb-8850-4fd6-a953-2f46062b639e';
+            const pageSize = 20;
+            const overrideFields = ['title', 'description', 'author', 'language', 'category'];
+            const feedFields = ['slug', 'albumId', 'enabled', 'authMode', 'type', 'datePolicy', 'dateAnchor', 'explicit', ...overrideFields];
+            const exposure = 'Anyone who can reach any Jellyfin ingress can read this feed and download its episodes. Confirm that every ingress is restricted to trusted networks.';
+            const albums = new Map();
+            let config = null;
+            let editor = null;
+            let albumRequest = 0;
+            let currentOffset = 0;
+            let busy = false;
+            let stale = false;
+            let refreshDegraded = false;
+
+            function read(object, name) {
+                return object[name] ?? object[name[0].toUpperCase() + name.slice(1)];
+            }
+
+            function guid(id) {
+                return id.replace(/-/g, '').toLowerCase();
+            }
+
+            function textElement(tag, text) {
+                const element = document.createElement(tag);
+                element.textContent = text;
+                return element;
+            }
+
+            function button(label, action) {
+                const element = document.createElement('button');
+                element.type = 'button';
+                element.classList.add('raised', 'emby-button');
+                element.textContent = label;
+                element.addEventListener('click', action);
+                return element;
+            }
+
+            function parseConfig(raw) {
+                const settings = {};
+                for (const name of ['revision', 'enabled', 'publicBaseUrl', 'rssCacheLifetimeSeconds', 'maxConcurrentStreams', 'startupError']) {
+                    settings[name] = read(raw, name);
+                }
+                settings.feeds = read(raw, 'feeds').map(rawFeed => {
+                    const feed = {};
+                    for (const name of ['feedId', 'token', ...feedFields]) {
+                        feed[name] = read(rawFeed, name);
+                    }
+                    return feed;
+                });
+                return settings;
+            }
+
+            function updateControls() {
+                const readOnly = busy || stale || !config || Boolean(config.startupError);
+                control('settings').disabled = readOnly || Boolean(editor);
+                control('feeds').disabled = readOnly || Boolean(editor);
+                control('editor').disabled = readOnly || !editor;
+                control('reload').disabled = busy;
+            }
+
+            function updateWarning() {
+                const warning = control('warning');
+                warning.textContent = [
+                    config?.startupError,
+                    refreshDegraded ? 'Library event refresh is unavailable. RSS still refreshes when the cache lifetime expires.' : ''
+                ].filter(Boolean).join(' ');
+                warning.hidden = !warning.textContent;
+            }
+
+            function describeAlbum(album) {
+                return [album.name, album.artist, album.library, album.id].filter(Boolean).join(' — ');
+            }
+
+            function describeAlbumId(id) {
+                const album = albums.get(guid(id));
+                return album ? describeAlbum(album) : id;
+            }
+
+            function showSelection() {
+                control('selection').textContent = editor.albumId ? 'Selected album: ' + describeAlbumId(editor.albumId) : 'Choose a source album below.';
+            }
+
+            function subscriptionUrl(feed) {
+                if (!config.publicBaseUrl || (feed.authMode !== 'token' && feed.authMode !== 'none') || (feed.authMode === 'token' && !feed.token)) {
+                    return '';
+                }
+                const path = config.publicBaseUrl + '/PodcastRSS/' + encodeURIComponent(feed.slug) + '/rss.xml';
+                return feed.authMode === 'token' ? path + '?token=' + encodeURIComponent(feed.token) : path;
+            }
+
+            async function copyUrl(input) {
+                try {
+                    await navigator.clipboard.writeText(input.value);
+                    control('status').textContent = 'Subscription URL copied.';
+                } catch {
+                    input.focus();
+                    input.select();
+                    control('status').textContent = 'Clipboard access is unavailable. Copy the selected URL manually.';
+                }
+            }
+
+            function renderFeeds() {
+                const list = control('feedList');
+                list.replaceChildren();
+                if (config.feeds.length === 0) {
+                    list.append(textElement('p', 'No feeds configured.'));
+                }
+                for (const feed of config.feeds) {
+                    const row = document.createElement('section');
+                    row.append(textElement('h3', feed.slug));
+                    row.append(textElement('p', 'Album: ' + describeAlbumId(feed.albumId)));
+                    const state = !feed.enabled ? 'Disabled' : !config.enabled ? 'Disabled globally' : 'Enabled';
+                    const access = feed.authMode === 'token' ? 'Secret token' : feed.authMode === 'none' ? 'No authentication' : 'Invalid authentication';
+                    row.append(textElement('p', feed.type + ' · ' + state + ' · ' + access));
+                    const url = subscriptionUrl(feed);
+                    if (url) {
+                        const label = textElement('label', 'Subscription URL ');
+                        const input = document.createElement('input');
+                        input.type = 'text';
+                        input.value = url;
+                        input.readOnly = true;
+                        input.autocomplete = 'off';
+                        input.spellcheck = false;
+                        input.style.width = '100%';
+                        label.append(input);
+                        row.append(label, button('Copy URL', () => copyUrl(input)));
+                    } else {
+                        row.append(textElement('p', 'Subscription URL unavailable. Check the saved base URL and authentication settings.'));
+                    }
+                    row.append(button('Edit', () => openEditor(feed)));
+                    row.append(button(feed.enabled ? 'Disable' : 'Enable', () => toggleFeed(feed)));
+                    if (feed.authMode === 'token') {
+                        row.append(button('Rotate secret', () => rotate(feed)));
+                    }
+                    row.append(button('Delete', () => deleteFeed(feed)));
+                    list.append(row);
+                }
+            }
+
+            // Look up display names through the host's normal item API; album identity always comes from the committed configuration.
+            async function loadAlbumNames(settings) {
+                const ids = settings.feeds.map(feed => guid(feed.albumId)).filter(id => !albums.has(id));
+                let loaded = false;
+                for (let index = 0; index < ids.length && config === settings; index += 50) {
+                    try {
+                        const result = await ApiClient.getItems(ApiClient.getCurrentUserId(), {
+                            Ids: ids.slice(index, index + 50).join(','), EnableTotalRecordCount: false, EnableImages: false
+                        });
+                        if (config !== settings) return;
+                        for (const item of read(result, 'items') ?? []) {
+                            const id = read(item, 'id');
+                            if (!albums.has(guid(id))) {
+                                albums.set(guid(id), { id, name: read(item, 'name'), artist: read(item, 'albumArtist') });
+                                loaded = true;
+                            }
+                        }
+                    } catch {
+                        // An administrator with restricted library access can still manage a feed by its configured ID.
+                    }
+                }
+                if (loaded && config === settings) {
+                    renderFeeds();
+                    if (editor) showSelection();
+                }
+            }
+
+            function closeEditor() {
+                editor = null;
+                ++albumRequest;
+                control('editor').hidden = true;
+                control('albumList').replaceChildren();
+                updateControls();
+            }
+
+            async function loadConfig() {
+                const response = await ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Plugins/' + pluginId + '/Configuration') });
+                const settings = parseConfig(await response.json());
+                refreshDegraded = response.headers.get('X-PodcastRSS-Refresh-Degraded') === 'true';
+                config = settings;
+                stale = false;
+                closeEditor();
+                control('enabled').checked = config.enabled;
+                control('baseUrl').value = config.publicBaseUrl ?? '';
+                control('lifetime').value = config.rssCacheLifetimeSeconds;
+                updateWarning();
+                renderFeeds();
+                void loadAlbumNames(settings);
+            }
+
+            async function errorMessage(error, fallback) {
+                if (error?.status === 401 || error?.status === 403) return 'Administrator access is required.';
+                if (error?.status === 404) return 'The requested resource is unavailable. Reload settings and try again.';
+                if (error?.status === 415) return 'The server rejected the request format.';
+                if ([400, 500, 503].includes(error?.status) && typeof error.json === 'function') {
+                    try {
+                        // Podcast RSS emits a sanitized message, unlike host model-binding error details.
+                        const problem = await error.json();
+                        const message = read(problem, 'message');
+                        if (typeof message === 'string' && message.length <= 400) return message;
+                    } catch { /* Non-JSON host errors use the fixed message below. */ }
+                }
+                if (error?.status === 503) return 'The library is temporarily unavailable. Try again later.';
+                return fallback;
+            }
+
+            async function reload() {
+                if (busy) return;
+                busy = true;
+                updateControls();
+                control('status').textContent = 'Loading settings…';
+                try {
+                    albums.clear();
+                    await loadConfig();
+                    control('status').textContent = '';
+                } catch (error) {
+                    stale = true;
+                    control('status').textContent = await errorMessage(error, 'Settings could not be loaded.');
+                } finally {
+                    busy = false;
+                    updateControls();
+                }
+            }
+
+            async function searchAlbums(offset) {
+                if (!editor || busy) return;
+                const request = ++albumRequest;
+                control('prev').disabled = true;
+                control('next').disabled = true;
+                control('albumList').replaceChildren();
+                control('albumStatus').textContent = 'Searching albums…';
+                const query = { offset, limit: pageSize };
+                const term = control('search').value.trim();
+                const libraryId = control('library').value;
+                if (term) query.search = term;
+                if (libraryId) query.libraryId = libraryId;
+                try {
+                    const response = await ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('PodcastRSS/Admin/Albums', query) });
+                    const result = await response.json();
+                    if (request !== albumRequest) return;
+                    refreshDegraded = response.headers.get('X-PodcastRSS-Refresh-Degraded') === 'true';
+                    updateWarning();
+                    currentOffset = offset;
+                    const libraries = read(result, 'libraries');
+                    if (libraries) {
+                        control('library').replaceChildren(new Option('All music libraries', ''));
+                        for (const library of libraries) {
+                            control('library').append(new Option(read(library, 'name'), read(library, 'id')));
+                        }
+                        control('library').value = libraryId;
+                    }
+                    const found = read(result, 'items');
+                    for (const item of found) {
+                        const album = {};
+                        for (const name of ['id', 'name', 'artist', 'library']) album[name] = read(item, name);
+                        albums.set(guid(album.id), album);
+                        const row = document.createElement('li');
+                        row.append(button(describeAlbum(album), () => selectAlbum(album)));
+                        control('albumList').append(row);
+                    }
+                    showSelection();
+                    control('prev').disabled = offset === 0;
+                    control('next').disabled = !(read(result, 'hasMore') ?? (offset + found.length < read(result, 'total')));
+                    control('albumStatus').textContent = found.length ? 'Albums ' + (offset + 1) + '–' + (offset + found.length) : 'No albums found.';
+                } catch (error) {
+                    const message = await errorMessage(error, 'Albums could not be loaded.');
+                    if (request !== albumRequest) return;
+                    control('prev').disabled = offset === 0;
+                    currentOffset = offset;
+                    control('albumStatus').textContent = message;
+                }
+            }
+
+            function selectAlbum(album) {
+                editor.albumId = album.id;
+                if (!control('slug').value) {
+                    control('slug').value = album.name.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64).replace(/-$/, '');
+                }
+                showSelection();
+            }
+
+            function updateEditorFields() {
+                const ordered = control('datePolicy').value === 'track-order';
+                control('anchorGroup').hidden = !ordered;
+                control('dateAnchor').required = ordered;
+                control('noAuthWarning').hidden = control('authMode').value !== 'none';
+            }
+
+            function openEditor(original) {
+                editor = { original, albumId: original?.albumId };
+                control('editorHeading').textContent = original ? 'Edit feed' : 'Add feed';
+                control('editorStatus').textContent = '';
+                control('editor').hidden = false;
+                control('feedEnabled').checked = original?.enabled ?? true;
+                control('slug').value = original?.slug ?? '';
+                control('authMode').value = original?.authMode ?? 'token';
+                control('type').value = original?.type ?? 'episodic';
+                control('datePolicy').value = original?.datePolicy ?? 'metadata';
+                control('dateAnchor').value = original?.dateAnchor ?? '';
+                control('explicit').value = original?.explicit == null ? '' : String(original.explicit);
+                for (const name of overrideFields) control(name).value = original?.[name] ?? '';
+                control('search').value = '';
+                control('library').value = '';
+                updateEditorFields();
+                updateControls();
+                showSelection();
+                void searchAlbums(0);
+                control('search').focus();
+            }
+
+            function wireFeed(feed) {
+                const payload = {};
+                if (feed.feedId) payload.FeedId = feed.feedId;
+                if (feed.acknowledgeNoAuth) payload.AcknowledgeNoAuth = true;
+                for (const name of feedFields) payload[name[0].toUpperCase() + name.slice(1)] = feed[name] ?? null;
+                return payload;
+            }
+
+            function ackNeeded(feed, original) {
+                return feed.authMode === 'none' && (!original || original.authMode !== 'none' ||
+                    (feed.enabled && !original.enabled) || guid(feed.albumId) !== guid(original.albumId));
+            }
+
+            function editedFeed() {
+                const original = editor.original;
+                const feed = {
+                    feedId: original?.feedId,
+                    albumId: editor.albumId,
+                    slug: control('slug').value,
+                    enabled: control('feedEnabled').checked,
+                    authMode: control('authMode').value,
+                    type: control('type').value,
+                    datePolicy: control('datePolicy').value,
+                    dateAnchor: control('datePolicy').value === 'track-order' ? control('dateAnchor').value.trim() : null,
+                    explicit: control('explicit').value === '' ? null : control('explicit').value === 'true'
+                };
+                for (const name of overrideFields) feed[name] = control(name).value.trim() || null;
+                return feed;
+            }
+
+            function replacement(original, feed) {
+                return original ? config.feeds.map(item => item === original ? feed : item) : [...config.feeds, feed];
+            }
+
+            function saveEditor(event) {
+                event.preventDefault();
+                if (!editor || busy || stale) return;
+                const original = editor.original;
+                const feed = editedFeed();
+                if (!feed.albumId) {
+                    control('editorStatus').textContent = 'Choose a source album first.';
+                    return;
+                }
+                const messages = [];
+                if (original && feed.slug !== original.slug) messages.push('Changing the slug breaks existing subscription URLs.');
+                if (original && guid(feed.albumId) !== guid(original.albumId)) messages.push('Changing the source album changes the episodes in this feed.');
+                if (original && feed.authMode !== original.authMode) messages.push('Changing authentication mode requires listeners to update their subscription URL.');
+                if (ackNeeded(feed, original)) {
+                    messages.push(exposure);
+                    feed.acknowledgeNoAuth = true;
+                }
+                if (messages.length && !window.confirm(messages.join('\n\n') + '\n\nSave this feed?')) return;
+                void save(replacement(original, feed), config, 'Feed saved.', control('editorStatus'));
+            }
+
+            function toggleFeed(original) {
+                const feed = { ...original, enabled: !original.enabled };
+                if (ackNeeded(feed, original)) {
+                    if (!window.confirm(exposure + '\n\nEnable this feed without authentication?')) return;
+                    feed.acknowledgeNoAuth = true;
+                }
+                void save(replacement(original, feed), config, feed.enabled ? 'Feed enabled.' : 'Feed disabled.');
+            }
+
+            function deleteFeed(feed) {
+                if (!window.confirm('Delete the feed “' + feed.slug + '”? This breaks its subscription URL but does not delete the source album or tracks.')) return;
+                void save(config.feeds.filter(item => item !== feed), config, 'Feed deleted.');
+            }
+
+            function pendingSettings() {
+                return {
+                    enabled: control('enabled').checked,
+                    publicBaseUrl: control('baseUrl').value.trim() || null,
+                    rssCacheLifetimeSeconds: control('lifetime').valueAsNumber,
+                    maxConcurrentStreams: config.maxConcurrentStreams
+                };
+            }
+
+            function save(feeds, settings, message, status) {
+                const payload = {
+                    Revision: config.revision,
+                    Enabled: settings.enabled,
+                    PublicBaseUrl: settings.publicBaseUrl,
+                    RssCacheLifetimeSeconds: settings.rssCacheLifetimeSeconds,
+                    MaxConcurrentStreams: settings.maxConcurrentStreams,
+                    Feeds: feeds.map(wireFeed)
+                };
+                return mutate(() => ApiClient.updatePluginConfiguration(pluginId, payload), message, status);
+            }
+
+            function rotate(feed) {
+                if (!window.confirm('Rotate the secret for “' + feed.slug + '”? Rotation revokes all old URLs, including cached episode and artwork links. Listeners must update their subscription URL.')) return;
+                void mutate(() => ApiClient.ajax({
+                    type: 'POST',
+                    url: ApiClient.getUrl('PodcastRSS/Admin/Feeds/' + encodeURIComponent(feed.slug) + '/RotateToken'),
+                    contentType: 'application/json',
+                    data: JSON.stringify({ revision: config.revision })
+                }), 'Secret rotated. Copy the new subscription URL.');
+            }
+
+            async function mutate(request, message, status = control('status')) {
+                if (busy || stale || !config) return;
+                busy = true;
+                status.textContent = 'Saving…';
+                updateControls();
+                let committed = false;
+                try {
+                    await request();
+                    committed = true;
+                    await loadConfig();
+                    control('status').textContent = message;
+                } catch (error) {
+                    if (committed) {
+                        stale = true;
+                        control('feedList').replaceChildren();
+                        closeEditor();
+                        control('status').textContent = 'The change was saved, but committed settings could not be loaded. Reload settings before making another change.';
+                    } else if (error?.status === 409) {
+                        stale = true;
+                        const conflict = 'Settings changed on the server. Reload settings before making another change.';
+                        status.textContent = conflict;
+                        control('status').textContent = conflict;
+                    } else {
+                        status.textContent = await errorMessage(error, 'The change could not be saved. Check the settings and try again.');
+                    }
+                } finally {
+                    busy = false;
+                    updateControls();
+                }
+            }
+
+            page.addEventListener('pageshow', reload);
+            control('reload').addEventListener('click', () => {
+                if (!editor || window.confirm('Reload settings and discard unsaved feed changes?')) void reload();
+            });
+            control('globalForm').addEventListener('submit', event => {
+                event.preventDefault();
+                if (editor || !config) return;
+                const settings = pendingSettings();
+                let feeds = config.feeds;
+                if (settings.enabled && !config.enabled && feeds.some(feed => feed.enabled && feed.authMode === 'none')) {
+                    if (!window.confirm(exposure + '\n\nEnable Podcast RSS?')) return;
+                    feeds = feeds.map(feed => feed.enabled && feed.authMode === 'none' ? { ...feed, acknowledgeNoAuth: true } : feed);
+                }
+                void save(feeds, settings, 'Settings saved.');
+            });
+            control('add').addEventListener('click', () => openEditor(null));
+            control('cancel').addEventListener('click', closeEditor);
+            control('feedForm').addEventListener('submit', saveEditor);
+            control('authMode').addEventListener('change', updateEditorFields);
+            control('datePolicy').addEventListener('change', updateEditorFields);
+            control('albumForm').addEventListener('submit', event => {
+                event.preventDefault();
+                void searchAlbums(0);
+            });
+            control('library').addEventListener('change', () => searchAlbums(0));
+            control('prev').addEventListener('click', () => searchAlbums(Math.max(0, currentOffset - pageSize)));
+            control('next').addEventListener('click', () => searchAlbums(currentOffset + pageSize));
+        })();
+    </script>
+</div>
+</body>
+</html>
