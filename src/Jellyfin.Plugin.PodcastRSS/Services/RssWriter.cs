@@ -25,8 +25,8 @@ internal static class RssWriter
             xml.WriteAttributeString("xmlns", "itunes", null, Itunes);
             xml.WriteAttributeString("xmlns", "atom", null, Atom);
             xml.WriteStartElement("channel");
-            Text(xml, "title", feed.Title ?? album.Title);
-            Text(xml, "description", feed.Description ?? Nonempty(album.Description) ?? album.Title);
+            Text(xml, "title", Nonempty(feed.Title) ?? album.Title);
+            Text(xml, "description", Nonempty(feed.Description) ?? Nonempty(album.Description) ?? album.Title);
             xml.WriteElementString("link", self);
             if (feed.Language is { } language)
             {
@@ -37,7 +37,7 @@ internal static class RssWriter
             xml.WriteAttributeString("rel", "self");
             xml.WriteAttributeString("type", "application/rss+xml");
             xml.WriteEndElement();
-            if ((feed.Author ?? Nonempty(album.Author)) is { } author)
+            if ((Nonempty(feed.Author) ?? Nonempty(album.Author)) is { } author)
             {
                 PodcastText(xml, "author", author);
             }

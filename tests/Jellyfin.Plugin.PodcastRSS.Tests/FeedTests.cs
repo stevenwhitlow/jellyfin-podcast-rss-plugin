@@ -59,6 +59,35 @@ public sealed class FeedTests
     }
 
     [Fact]
+    public void BlankOverridesFallBackToAlbumMetadata()
+    {
+        var blank = Feed with { Title = "  ", Description = "\t", Author = "   " };
+        var now = DateTimeOffset.UnixEpoch.AddYears(56);
+        var album = new PodcastAlbum(blank.AlbumId, "Album Title", "Album description", "Album author", false, []);
+        var channel = Parse(RssWriter.Build(Settings(blank), blank, album, now, default).Bytes);
+        Assert.Equal("Album Title", (string?)channel.Element("title"));
+        Assert.Equal("Album description", (string?)channel.Element("description"));
+        Assert.Equal("Album author", (string?)channel.Element(XName.Get("author", "http://www.itunes.com/dtds/podcast-1.0.dtd")));
+
+        var bare = album with { Description = null, Author = null };
+        var bareChannel = Parse(RssWriter.Build(Settings(blank), blank, bare, now, default).Bytes);
+        Assert.Equal("Album Title", (string?)bareChannel.Element("title"));
+        Assert.Equal("Album Title", (string?)bareChannel.Element("description"));
+        Assert.Null(bareChannel.Element(XName.Get("author", "http://www.itunes.com/dtds/podcast-1.0.dtd")));
+    }
+
+    [Fact]
+    public void MeaningfulOverridesArePreservedVerbatim()
+    {
+        var custom = Feed with { Title = " Custom Title ", Description = " Custom description ", Author = " Custom Author " };
+        var album = new PodcastAlbum(custom.AlbumId, "Album Title", "Album description", "Album author", false, []);
+        var channel = Parse(RssWriter.Build(Settings(custom), custom, album, DateTimeOffset.UnixEpoch.AddYears(56), default).Bytes);
+        Assert.Equal(" Custom Title ", (string?)channel.Element("title"));
+        Assert.Equal(" Custom description ", (string?)channel.Element("description"));
+        Assert.Equal(" Custom Author ", (string?)channel.Element(XName.Get("author", "http://www.itunes.com/dtds/podcast-1.0.dtd")));
+    }
+
+    [Fact]
     public void MissingAndDuplicateNumbersNeverGetSyntheticDates()
     {
         var clean = Feed with { AuthMode = "none", Token = null };
