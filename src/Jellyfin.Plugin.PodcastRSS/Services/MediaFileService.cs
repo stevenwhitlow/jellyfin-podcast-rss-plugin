@@ -6,12 +6,23 @@ namespace Jellyfin.Plugin.PodcastRSS;
 
 public sealed record OpenMedia(Stream Stream, string ContentType, DateTimeOffset LastModified, string ETag);
 
+internal enum OpenOutcome
+{
+    Opened,
+    Ineligible,
+    StorageFailure
+}
+
 public sealed class MediaFileService
 {
     private const long MaximumArtworkBytes = 10 * 1024 * 1024;
 
-    internal OpenMedia? Open(string? path, IReadOnlyList<string> roots, string? contentType, bool artwork)
+    internal OpenMedia? Open(string? path, IReadOnlyList<string> roots, string? contentType, bool artwork) =>
+        Open(path, roots, contentType, artwork, out _);
+
+    internal OpenMedia? Open(string? path, IReadOnlyList<string> roots, string? contentType, bool artwork, out OpenOutcome outcome)
     {
+        outcome = OpenOutcome.Ineligible;
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
         {
             return null;
@@ -26,9 +37,10 @@ public sealed class MediaFileService
                 return null;
             }
 
-            var handle = SafeRegularFile.Open(fullPath);
+            var handle = SafeRegularFile.Open(fullPath, out var storageFailure);
             if (handle is null)
             {
+                if (storageFailure) { outcome = OpenOutcome.StorageFailure; }
                 return null;
             }
 
@@ -61,6 +73,7 @@ public sealed class MediaFileService
 
                 var modified = new DateTimeOffset(File.GetLastWriteTimeUtc(handle));
                 var etag = string.Create(CultureInfo.InvariantCulture, $"W/\"{length:x}-{modified.UtcTicks:x}\"");
+                outcome = OpenOutcome.Opened;
                 return new OpenMedia(stream, contentType!, modified, etag);
             }
             catch
@@ -69,9 +82,9 @@ public sealed class MediaFileService
                 throw;
             }
         }
-        catch (FileNotFoundException) { return null; }
-        catch (DirectoryNotFoundException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
+        catch (FileNotFoundException) { outcome = OpenOutcome.StorageFailure; return null; }
+        catch (DirectoryNotFoundException) { outcome = OpenOutcome.StorageFailure; return null; }
+        catch (UnauthorizedAccessException) { outcome = OpenOutcome.StorageFailure; return null; }
         catch (ArgumentException) { return null; }
         catch (NotSupportedException) { return null; }
     }
@@ -97,15 +110,17 @@ internal static class SafeRegularFile
     private const ushort FileTypeMask = 0xf000;
     private const ushort RegularFile = 0x8000;
 
-    internal static SafeFileHandle? Open(string path)
+    internal static SafeFileHandle? Open(string path, out bool storageFailure)
     {
-        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) return OpenUnix(path);
+        storageFailure = false;
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) return OpenUnix(path, out storageFailure);
         if (OperatingSystem.IsWindows()) return OpenWindows(path);
         return null;
     }
 
-    private static SafeFileHandle? OpenUnix(string path)
+    private static SafeFileHandle? OpenUnix(string path, out bool storageFailure)
     {
+        storageFailure = false;
         var linux = OperatingSystem.IsLinux();
         var noFollow = linux ? 0x20000 : 0x100;
         var directory = linux ? 0x10000 : 0x100000;
@@ -114,14 +129,14 @@ internal static class SafeRegularFile
         var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0) return null;
         var parent = open("/", directory | closeOnExec, 0);
-        if (parent < 0) return OpenFailure();
+        if (parent < 0) return OpenFailure(out storageFailure);
         try
         {
             for (var i = 0; i < parts.Length; i++)
             {
                 var flags = noFollow | closeOnExec | (i == parts.Length - 1 ? nonBlock : directory);
                 var fd = openat(parent, parts[i], flags, 0);
-                if (fd < 0) return OpenFailure();
+                if (fd < 0) return OpenFailure(out storageFailure);
                 close(parent);
                 parent = fd;
             }
@@ -137,12 +152,14 @@ internal static class SafeRegularFile
         }
     }
 
-    private static SafeFileHandle? OpenFailure()
+    private static SafeFileHandle? OpenFailure(out bool storageFailure)
     {
         var error = Marshal.GetLastPInvokeError();
-        // Missing, inaccessible, non-directory and symlink-loop paths are
-        // individually ineligible; unexpected I/O errors indicate storage failure.
-        if (error is 2 or 13 or 20 or 40 or 62) return null;
+        // Missing and inaccessible files are storage failures; non-directory,
+        // symlink-loop and over-long paths are individually ineligible. Other
+        // errors indicate unexpected I/O and surface as unavailable.
+        storageFailure = error is 1 or 2 or 13;
+        if (error is 1 or 2 or 13 or 20 or 40 or 62) return null;
         throw new IOException("Unable to access local media storage.");
     }
 
@@ -173,10 +190,13 @@ internal static class SafeRegularFile
         var root = Path.GetPathRoot(path);
         if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\.\", StringComparison.Ordinal) || root.StartsWith(@"\\?\", StringComparison.Ordinal)) return null;
         var current = root;
-        foreach (var part in path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        var parts = path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < parts.Length; i++)
         {
-            current = Path.Combine(current, part);
-            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return null;
+            current = Path.Combine(current, parts[i]);
+            var attributes = File.GetAttributes(current);
+            if ((attributes & FileAttributes.ReparsePoint) != 0) return null;
+            if (i == parts.Length - 1 && (attributes & FileAttributes.Directory) != 0) return null;
         }
 
         var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

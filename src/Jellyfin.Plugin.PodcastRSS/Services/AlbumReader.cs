@@ -20,21 +20,33 @@ public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService
         var roots = library.Roots(album);
         if (roots.Length == 0 || !roots.Any(Directory.Exists)) { throw new LibraryUnavailableException(); }
         var episodes = new List<PodcastEpisode>();
+        var storageFailure = false;
         foreach (var track in library.Tracks(album, ct))
         {
             ct.ThrowIfCancellationRequested();
             var source = JellyfinLibraryAdapter.AudioSource(track);
-            using var opened = source is null ? null : files.Open(source.Value.Path, roots, source.Value.ContentType, artwork: false)?.Stream;
+            if (source is null)
+            {
+                WarnSkipped();
+                continue;
+            }
+
+            using var opened = files.Open(source.Value.Path, roots, source.Value.ContentType, artwork: false, out var outcome)?.Stream;
             if (opened is null)
             {
+                if (outcome == OpenOutcome.StorageFailure) { storageFailure = true; }
                 WarnSkipped();
                 continue;
             }
 
             episodes.Add(new PodcastEpisode(track.Id, track.Name, track.Overview,
                 AsOffset(track.PremiereDate), AsOffset(track.DateCreated), track.ParentIndexNumber, track.IndexNumber,
-                track.RunTimeTicks, opened.Length, source!.Value.ContentType));
+                track.RunTimeTicks, opened.Length, source.Value.ContentType));
         }
+
+        // An album whose indexed tracks are all unsupported stays an empty feed,
+        // but losing every otherwise eligible file to storage is an outage.
+        if (episodes.Count == 0 && storageFailure) { throw new LibraryUnavailableException(); }
 
         ct.ThrowIfCancellationRequested();
         using var artwork = files.Open(JellyfinLibraryAdapter.ArtworkPath(album), library.ArtworkRoots(album), null, artwork: true)?.Stream;

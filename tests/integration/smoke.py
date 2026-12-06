@@ -285,6 +285,22 @@ def smoke(options, root):
         request(config_route, 409, 'POST', current, admin)
         new_url = rss + '?token=' + new_secret
         request(new_url, 200)
+
+        # Realtime monitoring is disabled, so hiding the only valid track leaves
+        # the album indexed under an intact library root. A settings revision
+        # forces regeneration, which must report the storage failure as 503.
+        hidden = root / 'two.mp3.hidden'
+        try:
+            (show / 'two.mp3').rename(hidden)
+            bumped = {**rotated, 'rssCacheLifetimeSeconds': rotated.get('rssCacheLifetimeSeconds', 43200) + 1}
+            request(config_route, 204, 'POST', bumped, admin)
+            request(new_url, 503)
+        finally:
+            if hidden.exists():
+                hidden.rename(show / 'two.mp3')
+        rotated = config_get(admin)
+        restored = ET.fromstring(request(new_url, 200)[2])
+        assert len(restored.findall('.//item')) == 1
         if options.caddy:
             proxy_smoke(options.caddy, root, port, base_path, new_url, clean)
 
