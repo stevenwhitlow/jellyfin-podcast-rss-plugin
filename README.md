@@ -1,4 +1,4 @@
-# Jellyfin Podcast RSS
+# Jellyfin Podcast RSS Plugin
 
 A Jellyfin plugin to publish Jellyfin music albums as RSS podcast feeds, allowing users to subscribe to it in external podcast apps (Apple Podcasts, etc). Each track becomes an episode in your podcast app.
 
@@ -32,7 +32,7 @@ The release ZIP is written to `dist/PodcastRSS.zip`. It contains only the plugin
 ## Configure
 
 1. Open the plugin settings page.
-2. Choose **Edit URL**, enter the external address podcast clients can reach, and select **Save URL**. The external URL should `https://jellyfin.example.com`. Do not add a trailing slash.
+2. Choose **Edit URL**, enter the external address podcast clients can reach (e.g. `https://jellyfin.example.com`) and select **Save URL**. Don't add a trailing slash.
 3. Choose **Add feed**, select a music album, confirm the slug, choose the feed type and date policy, and save the feed.
 4. Choose the authentication mode. **Secret token** is the default. **None** should be used only for deployments where access to the Jellyfin instance is restricted to trusted networks.
 5. Turn on **Enable Podcast RSS**, save settings, and copy the subscription URL into your podcast app of choice.
