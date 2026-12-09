@@ -1,0 +1,38 @@
+# Jellyfin Podcast RSS
+
+A Jellyfin plugin to publish Jellyfin music albums as RSS podcast feeds, allowing users to subscribe to it in external podcast apps (Apple Podcasts, etc). Each track becomes an episode in your podcast app.
+
+The plugin runs inside Jellyfin to generate the RSS feed and serve the audio to external clients. No separate service needs to be set up, and listeners don’t need a Jellyfin account. Thus, a normal podcast app can subscribe, stream, seek, and download the original audio without a Jellyfin account.
+    
+## Features
+
+- Publish a Jellyfin music album as an RSS podcast feed, with one episode per supported track.
+- Stream original MP3 and AAC (M4A/M4B) audio directly from Jellyfin in your podcast app.
+- Optionally protect feeds with a secret token to only allow authenticated requests if your Jellyfin instance is accessible from the open internet.
+- The plugin automatically updates your podcast feed when the underlying Jellyfin album changes.
+
+## Installation
+
+### Build from source
+
+```sh
+dotnet restore --locked-mode
+dotnet test -c Release --no-restore
+bash scripts/package.sh
+```
+
+The release ZIP is written to `dist/PodcastRSS.zip`. It contains only the plugin DLL and `meta.json`.
+
+### Manual install
+
+1. Stop Jellyfin.
+2. Extract the ZIP into a dedicated folder under Jellyfin's plugin directory.
+3. Start Jellyfin and open **Dashboard → Plugins → Podcast RSS**.
+
+## Configure
+
+1. Open the plugin settings page.
+2. Choose **Edit URL**, enter the external address podcast clients can reach, and select **Save URL**. The external URL should `https://jellyfin.example.com`. Do not add a trailing slash.
+3. Choose **Add feed**, select a music album, confirm the slug, choose the feed type and date policy, and save the feed.
+4. Choose the authentication mode. **Secret token** is the default. **None** should be used only for deployments where access to the Jellyfin instance is restricted to trusted networks.
+5. Turn on **Enable Podcast RSS**, save settings, and copy the subscription URL into your podcast app of choice.
