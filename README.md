@@ -3,7 +3,9 @@
 A Jellyfin plugin to publish Jellyfin music albums as RSS podcast feeds, allowing users to subscribe to it in external podcast apps (Apple Podcasts, etc). Each track becomes an episode in your podcast app.
 
 The plugin runs inside Jellyfin to generate the RSS feed and serve the audio to external clients. No separate service needs to be set up, and listeners don’t need a Jellyfin account. Thus, a normal podcast app can subscribe, stream, seek, and download the original audio without a Jellyfin account.
-    
+
+![Podcast RSS flow from a Jellyfin music album to an external podcast app](docs/podcast-flow.svg)
+
 ## Features
 
 - Publish a Jellyfin music album as an RSS podcast feed, with one episode per supported track.
