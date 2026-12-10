@@ -4,14 +4,17 @@ A Jellyfin plugin to publish Jellyfin music albums as RSS podcast feeds, allowin
 
 The plugin runs inside Jellyfin to generate the RSS feed and serve the audio to external clients. No separate service needs to be set up, and listeners don’t need a Jellyfin account. Thus, a normal podcast app can subscribe, stream, seek, and download the original audio without a Jellyfin account.
 
+>[!NOTE]
+>This plugin generates RSS feeds and serves audio from your Jellyfin server to external apps that support RSS feeds. You cannot download external RSS feeds or their associated content to your Jellyfin server using this plugin. 
+
 ![Podcast RSS flow from a Jellyfin music album to an external podcast app](docs/podcast-flow.svg)
 
 ## Features
 
-- Publish a Jellyfin music album as an RSS podcast feed, with one episode per supported track.
+- Publish a Jellyfin music album as an RSS podcast feed. Each track becomes an episode.
 - Stream original MP3 and AAC (M4A/M4B) audio directly from Jellyfin in your podcast app.
-- Optionally protect feeds with a secret token to only allow authenticated requests if your Jellyfin instance is accessible from the open internet.
 - The plugin automatically updates your podcast feed when the underlying Jellyfin album changes.
+- Optionally protect feeds with a secret token to only allow authenticated requests if your Jellyfin instance is accessible from the open internet.
 
 ## Installation
 
@@ -32,6 +35,10 @@ The release ZIP is written to `dist/PodcastRSS.zip`. It contains only the plugin
 3. Start Jellyfin and open **Dashboard → Plugins → Podcast RSS**.
 
 ## Configure
+>[!TIP]
+> Some external podcast apps may require that a RSS feed is served via HTTPS in order to subscribe to it.
+>
+> Some apps fetch user-added feeds server-side instead of client-side. For these apps to work, your Jellyfin server must be accessible to the open internet. Alternatively, you could expose only the files served by this plugin, inside e.g. `https://jellyfin.example.com/PodcastRSS/`.
 
 1. Open the plugin settings page.
 2. Choose **Edit URL**, enter the external address podcast clients can reach (e.g. `https://jellyfin.example.com`) and select **Save URL**. Don't add a trailing slash.
