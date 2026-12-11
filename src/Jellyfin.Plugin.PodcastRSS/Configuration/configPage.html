@@ -244,18 +244,22 @@
             }
 
             function describeAlbum(album) {
-                return [album.name, album.artist, album.library, album.id].filter(Boolean).join(' — ');
+                return [
+                    'Album: ' + (album.name || 'Unavailable'),
+                    album.artist && 'Artist: ' + album.artist,
+                    album.library && 'Library: ' + album.library
+                ].filter(Boolean).join(' · ');
             }
 
             function describeAlbumId(id) {
                 const key = guid(id);
                 const album = albums.get(key);
                 if (album) return describeAlbum(album);
-                return albums.has(key) ? 'Album name unavailable (' + id + ')' : 'Looking up album name…';
+                return albums.has(key) ? 'Album: Unavailable' : 'Album: Looking up name…';
             }
 
             function showSelection() {
-                control('selection').textContent = editor.albumId ? 'Selected album: ' + describeAlbumId(editor.albumId) : 'Choose a source album below.';
+                control('selection').textContent = editor.albumId ? describeAlbumId(editor.albumId) : 'Choose a source album below.';
             }
 
             function subscriptionUrl(feed) {
@@ -286,7 +290,7 @@
                 for (const feed of config.feeds) {
                     const row = document.createElement('section');
                     row.append(textElement('h3', feed.slug));
-                    row.append(textElement('p', 'Album: ' + describeAlbumId(feed.albumId)));
+                    row.append(textElement('p', describeAlbumId(feed.albumId)));
                     const state = !feed.enabled ? 'Disabled' : !config.enabled ? 'Disabled globally' : 'Enabled';
                     const access = feed.authMode === 'token' ? 'Secret token' : feed.authMode === 'none' ? 'No authentication' : 'Invalid authentication';
                     const type = feed.type === 'serial' ? 'Serial' : 'Episodic';
@@ -320,20 +324,42 @@
                 }
             }
 
+            async function albumLibrary(id, userId) {
+                try {
+                    const response = await ApiClient.ajax({
+                        type: 'GET', url: ApiClient.getUrl('Items/' + id + '/Ancestors', { userId })
+                    });
+                    const ancestors = await response.json();
+                    const folder = ancestors.find(item => read(item, 'type') === 'CollectionFolder');
+                    return folder && read(folder, 'name');
+                } catch {
+                    // Album details are still useful when its library cannot be resolved.
+                }
+            }
+
             // Look up display names through the host's normal item API; album identity always comes from the committed configuration.
             async function loadAlbumNames(settings) {
-                const ids = settings.feeds.map(feed => guid(feed.albumId)).filter(id => !albums.has(id));
+                const ids = [...new Set(settings.feeds.map(feed => guid(feed.albumId)))].filter(id => !albums.has(id));
+                const batchSize = 8;
                 let loaded = false;
-                for (let index = 0; index < ids.length && config === settings; index += 50) {
+                for (let index = 0; index < ids.length && config === settings; index += batchSize) {
+                    const batch = ids.slice(index, index + batchSize);
                     try {
-                        const result = await ApiClient.getItems(ApiClient.getCurrentUserId(), {
-                            Ids: ids.slice(index, index + 50).join(','), EnableTotalRecordCount: false, EnableImages: false
+                        const userId = ApiClient.getCurrentUserId();
+                        const result = await ApiClient.getItems(userId, {
+                            Ids: batch.join(','), EnableTotalRecordCount: false, EnableImages: false
                         });
                         if (config !== settings) return;
-                        for (const item of read(result, 'items') ?? []) {
+                        const items = (read(result, 'items') ?? []).filter(item => !albums.has(guid(read(item, 'id'))));
+                        const sources = await Promise.all(items.map(async item => {
                             const id = read(item, 'id');
-                            if (!albums.has(guid(id))) {
-                                albums.set(guid(id), { id, name: read(item, 'name'), artist: read(item, 'albumArtist') });
+                            return { id, name: read(item, 'name'), artist: read(item, 'albumArtist'), library: await albumLibrary(id, userId) };
+                        }));
+                        if (config !== settings) return;
+                        for (const album of sources) {
+                            const key = guid(album.id);
+                            if (!albums.has(key)) {
+                                albums.set(key, album);
                                 loaded = true;
                             }
                         }
@@ -341,7 +367,7 @@
                         // An administrator with restricted library access can still manage a feed by its configured ID.
                     }
                     if (config !== settings) return;
-                    for (const id of ids.slice(index, index + 50)) {
+                    for (const id of batch) {
                         if (!albums.has(id)) {
                             albums.set(id, null);
                             loaded = true;
