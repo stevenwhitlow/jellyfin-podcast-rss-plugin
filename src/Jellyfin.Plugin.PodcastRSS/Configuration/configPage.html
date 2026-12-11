@@ -6,6 +6,115 @@
 </head>
 <body>
 <div id="PodcastRSSConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+    <style>
+        #PodcastRSSConfigPage [data-control="feeds"] {
+            min-inline-size: 0;
+            margin: 1.5rem 0 0;
+            padding: 0;
+            border: 0;
+        }
+
+        #PodcastRSSConfigPage [data-control="feeds"] > legend {
+            padding: 0;
+            font-size: 1.4em;
+            font-weight: 600;
+        }
+
+        #PodcastRSSConfigPage [data-control="feedList"] {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 0.85rem;
+            margin-block-start: 0.75rem;
+        }
+
+        #PodcastRSSConfigPage .podcastFeedCard {
+            display: grid;
+            gap: 0.75rem;
+            margin: 0;
+            padding: 1rem;
+            border: 1px solid var(--jf-palette-divider, transparent);
+        }
+
+        #PodcastRSSConfigPage .podcastFeedHeader {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 0.75rem;
+        }
+
+        #PodcastRSSConfigPage .podcastFeedIdentity {
+            flex: 1 1 14rem;
+            min-inline-size: 0;
+            overflow-wrap: anywhere;
+        }
+
+        #PodcastRSSConfigPage .podcastFeedIdentity h3 {
+            margin: 0;
+            font-size: 1.2em;
+        }
+
+        #PodcastRSSConfigPage .podcastFeedIdentity p {
+            margin: 0.3rem 0 0;
+        }
+
+        #PodcastRSSConfigPage .podcastFeedControls,
+        #PodcastRSSConfigPage .podcastFeedActions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        #PodcastRSSConfigPage .podcastFeedStatus {
+            display: inline-flex;
+            align-items: center;
+            min-block-size: 40px;
+            padding-inline: 1em;
+            background-color: color-mix(in srgb, var(--podcastFeedStatusTint, currentColor) 16%, transparent);
+            border-radius: 999px;
+            font-weight: 600;
+            line-height: 1.35;
+        }
+
+        #PodcastRSSConfigPage .podcastFeedStatusEnabled {
+            --podcastFeedStatusTint: var(--jf-palette-success-main, currentColor);
+        }
+
+        #PodcastRSSConfigPage .podcastFeedSubscription {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: end;
+            gap: 0.4rem 0.6rem;
+            padding-block-start: 0.75rem;
+            border-block-start: 1px solid var(--jf-palette-divider, transparent);
+        }
+
+        #PodcastRSSConfigPage .podcastFeedSubscription > label {
+            grid-column: 1 / -1;
+            margin: 0;
+        }
+
+        #PodcastRSSConfigPage .podcastFeedSubscription > input {
+            min-inline-size: 0;
+            padding: 0.45em 0.6em;
+            font-family: monospace;
+            font-size: 1rem;
+        }
+
+        #PodcastRSSConfigPage .podcastFeedCard button {
+            margin: 0;
+        }
+
+        #PodcastRSSConfigPage .podcastFeedCard .button-flat {
+            padding: 0.4em 0.6em;
+        }
+
+        #PodcastRSSConfigPage .podcastFeedCard button:focus-visible {
+            outline: 2px solid var(--jf-palette-primary-main, currentColor) !important;
+            outline-offset: 2px;
+        }
+    </style>
     <div data-role="content">
         <div class="content-primary">
             <h2>Podcast RSS</h2>
@@ -192,10 +301,10 @@
                 return element;
             }
 
-            function button(label, action) {
+            function button(label, action, variant = 'raised') {
                 const element = document.createElement('button');
                 element.type = 'button';
-                element.classList.add('raised', 'emby-button');
+                element.classList.add(variant, 'emby-button');
                 element.textContent = label;
                 element.addEventListener('click', action);
                 return element;
@@ -243,12 +352,17 @@
                 warning.hidden = !warning.textContent;
             }
 
-            function describeAlbum(album) {
+            function describeAlbumDetails(album) {
                 return [
-                    'Album: ' + (album.name || 'Unavailable'),
                     album.artist && 'Artist: ' + album.artist,
                     album.library && 'Library: ' + album.library
                 ].filter(Boolean).join(' · ');
+            }
+
+            function describeAlbum(album) {
+                const title = 'Album: ' + (album.name || 'Unavailable');
+                const details = describeAlbumDetails(album);
+                return details ? title + ' · ' + details : title;
             }
 
             function describeAlbumId(id) {
@@ -288,39 +402,71 @@
                     list.append(textElement('p', 'No feeds configured.'));
                 }
                 for (const feed of config.feeds) {
-                    const row = document.createElement('section');
-                    row.append(textElement('h3', feed.slug));
-                    row.append(textElement('p', describeAlbumId(feed.albumId)));
-                    const state = !feed.enabled ? 'Disabled' : !config.enabled ? 'Disabled globally' : 'Enabled';
-                    const access = feed.authMode === 'token' ? 'Secret token' : feed.authMode === 'none' ? 'No authentication' : 'Invalid authentication';
+                    const card = document.createElement('section');
+                    card.className = 'podcastFeedCard paperList';
+                    const album = albums.get(guid(feed.albumId));
+                    const title = textElement('h3', album?.name || feed.slug);
+                    title.id = 'PodcastRSSFeed-' + feed.slug;
+                    card.setAttribute('aria-labelledby', title.id);
+
+                    const header = document.createElement('header');
+                    header.className = 'podcastFeedHeader';
+                    const identity = document.createElement('div');
+                    identity.className = 'podcastFeedIdentity';
                     const type = feed.type === 'serial' ? 'Serial' : 'Episodic';
-                    row.append(
-                        textElement('p', 'Feed type: ' + type),
-                        textElement('p', 'Publishing: ' + state),
-                        textElement('p', 'Authentication: ' + access)
-                    );
+                    const metadata = textElement('p', '');
+                    metadata.className = 'fieldDescription';
+                    if (album?.name) metadata.append(textElement('code', feed.slug), ' · ');
+                    metadata.append(type);
+                    identity.append(title, metadata);
+                    const source = album?.name ? describeAlbumDetails(album) : describeAlbumId(feed.albumId);
+                    if (source) {
+                        const details = textElement('p', source);
+                        details.className = 'fieldDescription';
+                        identity.append(details);
+                    }
+
+                    const controls = document.createElement('div');
+                    controls.className = 'podcastFeedControls';
+                    const enabled = feed.enabled && config.enabled;
+                    const state = textElement('span', enabled ? 'Enabled' : feed.enabled ? 'Disabled globally' : 'Disabled');
+                    state.className = 'podcastFeedStatus';
+                    if (enabled) state.classList.add('podcastFeedStatusEnabled');
+                    controls.append(state, button('Edit feed', () => openEditor(feed), 'button-submit'));
+                    header.append(identity, controls);
+                    card.append(header);
+
                     const url = subscriptionUrl(feed);
+                    const access = feed.authMode === 'token' ? 'Token protected' : feed.authMode === 'none' ? 'No authentication' : 'Invalid authentication';
                     if (url) {
-                        const label = textElement('label', 'Subscription URL ');
+                        const subscription = document.createElement('div');
+                        subscription.className = 'podcastFeedSubscription';
+                        const label = textElement('label', 'Subscription URL · ' + access);
+                        label.className = 'inputLabel';
                         const input = document.createElement('input');
+                        input.id = 'PodcastRSSSubscription-' + feed.slug;
+                        label.htmlFor = input.id;
+                        input.className = 'emby-input';
                         input.type = 'text';
                         input.value = url;
                         input.readOnly = true;
                         input.autocomplete = 'off';
                         input.spellcheck = false;
-                        input.style.width = '100%';
-                        label.append(input);
-                        row.append(label, button('Copy URL', () => copyUrl(input)));
+                        subscription.append(label, input, button('Copy URL', () => copyUrl(input), 'button-flat'));
+                        card.append(subscription);
                     } else {
-                        row.append(textElement('p', 'Subscription URL unavailable. Check the saved base URL and authentication settings.'));
+                        card.append(textElement('p', access + ' · Subscription URL unavailable. Check the saved base URL and authentication settings.'));
                     }
-                    row.append(button('Edit', () => openEditor(feed)));
-                    row.append(button(feed.enabled ? 'Disable' : 'Enable', () => toggleFeed(feed)));
+
+                    const actions = document.createElement('div');
+                    actions.className = 'podcastFeedActions';
+                    actions.append(button(feed.enabled ? 'Disable' : 'Enable', () => toggleFeed(feed), 'button-flat'));
                     if (feed.authMode === 'token') {
-                        row.append(button('Rotate secret', () => rotate(feed)));
+                        actions.append(button('Rotate secret', () => rotate(feed), 'button-flat'));
                     }
-                    row.append(button('Delete', () => deleteFeed(feed)));
-                    list.append(row);
+                    actions.append(button('Delete', () => deleteFeed(feed), 'button-flat'));
+                    card.append(actions);
+                    list.append(card);
                 }
             }
 
