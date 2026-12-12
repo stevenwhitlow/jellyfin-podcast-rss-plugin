@@ -40,7 +40,6 @@ public sealed class PodcastController(AlbumReader albums, FeedCache cache, Libra
                             using var permit = limits.TryMetadata();
                             if (permit is null) { return Overloaded(); }
                             var generation = events.Generation;
-                            var started = clock.GetTimestamp();
                             var album = albums.Read(feed.AlbumId, deadline.Token);
                             if (album is null)
                             {
@@ -53,8 +52,10 @@ public sealed class PodcastController(AlbumReader albums, FeedCache cache, Libra
                             {
                                 logger.LogWarning("Podcast RSS omitted synthetic dates for invalid or ambiguous track numbering in feed {FeedId}.", feed.Id);
                             }
-                            entry = new FeedCache.Entry(bytes, tag, generation, started);
-                            if (!IsRevisionCurrent(settings) || !cache.Publish(slot, settings, entry)) { continue; }
+                            deadline.Token.ThrowIfCancellationRequested();
+                            if (!IsRevisionCurrent(settings)) { continue; }
+                            entry = cache.Publish(slot, settings, bytes, tag, generation);
+                            if (entry is null) { continue; }
                         }
                     }
                     finally

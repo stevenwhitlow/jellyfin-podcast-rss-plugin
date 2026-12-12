@@ -114,22 +114,25 @@ public sealed class FeedTests
         var settings = Settings(Feed);
         var slot = cache.GetSlot(settings, Feed)!;
         Assert.Null(cache.Find(slot, settings));
-        var cold = new FeedCache.Entry([1, 2], "etag", events.Generation, clock.GetTimestamp());
+        var generation = events.Generation;
         clock.Seconds = 2;
         source.Change("ItemUpdated");
-        Assert.False(cache.Publish(slot, settings, cold));
-        var fresh = cold with { Generation = events.Generation, Started = clock.GetTimestamp() };
-        Assert.True(cache.Publish(slot, settings, fresh));
-        clock.Seconds = 11;
+        Assert.Null(cache.Publish(slot, settings, [1, 2], "etag", generation));
+
+        generation = events.Generation;
+        clock.Seconds = 14; // A 12-second build exceeds the 10-second reuse lifetime.
+        var fresh = cache.Publish(slot, settings, [1, 2], "etag", generation);
+        Assert.NotNull(fresh);
+        clock.Seconds = 23;
         Assert.Same(fresh, cache.Find(slot, settings));
-        clock.Seconds = 12;
+        clock.Seconds = 24;
         Assert.Null(cache.Find(slot, settings));
-        Assert.True(cache.Publish(slot, settings, fresh with { Started = clock.GetTimestamp() }));
+        Assert.NotNull(cache.Publish(slot, settings, [3], "etag", generation));
         source.Change("ItemRemoved");
         Assert.Null(cache.Find(slot, settings));
         cache.Advance(2);
         Assert.Null(cache.GetSlot(settings, Feed));
-        Assert.False(cache.Publish(slot, settings, fresh));
+        Assert.Null(cache.Publish(slot, settings, [4], "etag", events.Generation));
         var revision2 = Settings(Feed, 2);
         Assert.NotSame(slot, cache.GetSlot(revision2, Feed));
         await events.StopAsync(default);

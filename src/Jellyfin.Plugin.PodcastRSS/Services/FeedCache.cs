@@ -51,33 +51,33 @@ public sealed class FeedCache(TimeProvider clock, LibraryEventInvalidator events
     }
 
     internal bool IsCurrent(Entry entry, FeedSettings settings) => entry.Generation == events.Generation
-        && clock.GetElapsedTime(entry.Started) < TimeSpan.FromSeconds(settings.RssCacheLifetimeSeconds);
+        && clock.GetElapsedTime(entry.CreatedAt) < TimeSpan.FromSeconds(settings.RssCacheLifetimeSeconds);
 
-    internal bool Publish(Slot slot, FeedSettings settings, Entry entry)
+    internal Entry? Publish(Slot slot, FeedSettings settings, byte[] bytes, string tag, long generation)
     {
         lock (_lock)
         {
-            if (_revision != settings.Revision || !IsCurrent(entry, settings)) { return false; }
+            if (_revision != settings.Revision || generation != events.Generation) { return null; }
             if (slot.Value is { } previous) { _bytes -= previous.Bytes.Length; }
-            while (_bytes + entry.Bytes.Length > MaxCacheBytes)
+            while (_bytes + bytes.Length > MaxCacheBytes)
             {
                 Slot? oldest = null;
                 foreach (var candidate in _slots.Values)
                 {
-                    if (candidate != slot && candidate.Value is { } value && (oldest is null || value.Started < oldest.Value!.Started))
+                    if (candidate != slot && candidate.Value is { } value && (oldest is null || value.CreatedAt < oldest.Value!.CreatedAt))
                     {
                         oldest = candidate;
                     }
                 }
 
-                if (oldest is null) { return false; }
+                if (oldest is null) { return null; }
                 _bytes -= oldest.Value!.Bytes.Length;
                 oldest.Value = null;
             }
 
-            slot.Value = entry;
-            _bytes += entry.Bytes.Length;
-            return true;
+            _bytes += bytes.Length;
+            // Generation and revision guard the build; only reuse time counts against the TTL.
+            return slot.Value = new Entry(bytes, tag, generation, clock.GetTimestamp());
         }
     }
 
@@ -87,5 +87,5 @@ public sealed class FeedCache(TimeProvider clock, LibraryEventInvalidator events
         public Entry? Value { get; set; }
     }
 
-    internal sealed record Entry(byte[] Bytes, string ETag, long Generation, long Started);
+    internal sealed record Entry(byte[] Bytes, string ETag, long Generation, long CreatedAt);
 }
