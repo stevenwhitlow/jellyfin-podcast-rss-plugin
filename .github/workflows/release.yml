@@ -1,0 +1,60 @@
+name: Draft release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  draft:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: PodcastRSS-Jellyfin-12
+          path: artifact
+      - name: Verify the tested ZIP and record its SHA-256
+        working-directory: artifact
+        shell: python
+        run: |
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          path = Path('PodcastRSS.zip')
+          with ZipFile(path) as archive:
+              if sorted(archive.namelist()) != ['Jellyfin.Plugin.PodcastRSS.dll', 'meta.json'] or archive.testzip():
+                  raise SystemExit('Invalid plugin ZIP')
+              if 'v' + json.loads(archive.read('meta.json'))['version'] != os.environ['GITHUB_REF_NAME']:
+                  raise SystemExit('Packaged plugin version does not match tag')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              print(f'PodcastRSS.zip SHA-256: `{hashlib.sha256(path.read_bytes()).hexdigest()}`', file=summary)
+
+      - name: Create an unpublished draft only if this tag has no release
+        working-directory: artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -es --arg tag "$GITHUB_REF_NAME" '
+              if length == 0 or any(.[]; type != "array") then error("Invalid release listing")
+              elif any(.[][]; .tag_name == $tag) then error("Release or draft already exists; inspect it before retrying")
+              else true end' >/dev/null
+          gh release create "$GITHUB_REF_NAME" PodcastRSS.zip --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --generate-notes --title "Podcast RSS $GITHUB_REF_NAME" || {
+              echo '::error::Inspect GitHub Releases for a partial draft before retrying.'
+              exit 1
+            }
