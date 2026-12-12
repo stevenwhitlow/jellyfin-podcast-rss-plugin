@@ -1,0 +1,34 @@
+name: Build
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore --locked-mode
+      - run: dotnet test -c Release --no-restore
+      - run: bash scripts/package.sh
+      - name: Smoke-test the same ZIP on Jellyfin 12.0–12.4
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg libicu74
+          bash scripts/smoke-jellyfin.sh dist/PodcastRSS.zip 12.0 12.1 12.2 12.3 12.4
+      - uses: actions/upload-artifact@v6
+        with:
+          name: PodcastRSS-Jellyfin-12
+          path: dist/PodcastRSS.zip
+          if-no-files-found: error
