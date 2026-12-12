@@ -122,8 +122,11 @@ internal static class SafeRegularFile
     {
         storageFailure = false;
         var linux = OperatingSystem.IsLinux();
-        var noFollow = linux ? 0x20000 : 0x100;
-        var directory = linux ? 0x10000 : 0x100000;
+        // Linux ARM uses different open(2) bits for O_NOFOLLOW and O_DIRECTORY.
+        var (noFollow, directory) = !linux ? (0x100, 0x100000)
+            : RuntimeInformation.ProcessArchitecture is Architecture.Arm64 or Architecture.Arm or Architecture.Armv6
+                ? (0x8000, 0x4000)
+                : (0x20000, 0x10000);
         var nonBlock = linux ? 0x800 : 0x4;
         var closeOnExec = linux ? 0x80000 : 0x1000000;
         var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
@@ -178,7 +181,10 @@ internal static class SafeRegularFile
                 return (mask & StatxType) != 0 && ((ushort)Marshal.ReadInt16(buffer, 28) & FileTypeMask) == RegularFile;
             }
 
-            if (IntPtr.Size != 8 || fstat(fd, buffer) != 0)
+            // Intel Darwin keeps plain fstat for the legacy 32-bit inode layout.
+            if (IntPtr.Size != 8 || (RuntimeInformation.ProcessArchitecture == Architecture.X64
+                ? FStatInode64(fd, buffer)
+                : fstat(fd, buffer)) != 0)
                 throw new IOException("Unable to inspect local media storage.");
             return ((ushort)Marshal.ReadInt16(buffer, 4) & FileTypeMask) == RegularFile;
         }
@@ -211,6 +217,8 @@ internal static class SafeRegularFile
     private static extern int openat(int fd, string path, int flags, int mode);
     [DllImport("libc", SetLastError = true)]
     private static extern int fstat(int fd, IntPtr buffer);
+    [DllImport("libc", EntryPoint = "fstat$INODE64", SetLastError = true)]
+    private static extern int FStatInode64(int fd, IntPtr buffer);
     [DllImport("libc", SetLastError = true)]
     private static extern int statx(int fd, string path, int flags, uint mask, IntPtr buffer);
     [DllImport("libc")]
