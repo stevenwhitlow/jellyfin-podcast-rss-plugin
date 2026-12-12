@@ -432,7 +432,7 @@
                 }
             }
 
-            async function cachedDiagnostics() {
+            async function fetchDiagnostics() {
                 const response = await ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('PodcastRSS/Admin/Diagnostics') });
                 const items = read(await response.json(), 'feeds');
                 return new Map(items.map(item => [guid(read(item, 'feedId')), item]));
@@ -456,9 +456,11 @@
 
             async function showDiagnostics(body, settings) {
                 body.textContent = 'Loading diagnostics…';
-                const request = settings.diagnostics ??= cachedDiagnostics();
+                // Keep request identity separate so all waiting panels can render after the first clears pending.
+                if (!settings.diagnostics?.pending) settings.diagnostics = { pending: fetchDiagnostics() };
+                const request = settings.diagnostics;
                 try {
-                    const items = await request;
+                    const items = await request.pending;
                     if (settings.diagnostics !== request) return;
                     const item = items.get(body.dataset.feedId);
                     if (!item) {
@@ -485,9 +487,10 @@
                     add('Rebuild reason', reasons[read(item, 'reason')] ?? 'Unknown');
                     body.replaceChildren(list);
                 } catch {
-                    if (settings.diagnostics && settings.diagnostics !== request) return;
-                    settings.diagnostics = null;
-                    body.textContent = 'Diagnostics unavailable. Refresh diagnostics to retry.';
+                    if (settings.diagnostics !== request) return;
+                    body.textContent = 'Diagnostics unavailable. Reopen the panel or refresh diagnostics to retry.';
+                } finally {
+                    request.pending = null;
                 }
             }
 
