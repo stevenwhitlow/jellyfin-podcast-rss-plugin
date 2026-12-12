@@ -14,6 +14,10 @@
             border: 0;
         }
 
+        #PodcastRSSConfigPage [data-control="refreshDiagnostics"][hidden] {
+            display: none;
+        }
+
         #PodcastRSSConfigPage [data-control="feeds"] > legend {
             padding: 0;
             font-size: 1.4em;
@@ -174,6 +178,7 @@
                 <legend>Feeds</legend>
                 <p>Token-mode subscription URLs are credentials. Share them only with trusted listeners and clients.</p>
                 <button data-control="add" is="emby-button" type="button" class="raised emby-button">Add feed</button>
+                <button data-control="refreshDiagnostics" is="emby-button" type="button" class="button-flat emby-button" hidden>Refresh diagnostics</button>
                 <div data-control="feedList"></div>
             </fieldset>
             <fieldset data-control="editor" hidden disabled>
@@ -412,7 +417,7 @@
                 }
             }
 
-            async function cachedDiagnostics(settings) {
+            async function cachedDiagnostics() {
                 const response = await ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('PodcastRSS/Admin/Diagnostics') });
                 const items = read(await response.json(), 'feeds');
                 return new Map(items.map(item => [guid(read(item, 'feedId')), item]));
@@ -422,45 +427,53 @@
                 const details = document.createElement('details');
                 details.className = 'podcastDiagnostics';
                 const body = document.createElement('div');
+                body.dataset.feedId = guid(feed.feedId);
                 body.setAttribute('aria-live', 'polite');
                 details.append(textElement('summary', 'Diagnostics'), body);
-                details.addEventListener('toggle', async () => {
+                details.addEventListener('toggle', () => {
                     feed.diagnosticsOpen = details.open;
-                    if (!details.open || body.querySelector('dl')) return;
-                    body.textContent = 'Loading diagnostics…';
-                    const request = settings.diagnostics ??= cachedDiagnostics(settings);
-                    try {
-                        const item = (await request).get(guid(feed.feedId));
-                        if (!item) {
-                            body.textContent = 'No cached feed. Reload settings after the next successful generation to see diagnostics.';
-                            return;
-                        }
-                        const list = document.createElement('dl');
-                        const add = (label, value) => {
-                            const pair = document.createElement('div');
-                            const term = textElement('dt', label);
-                            term.className = 'fieldDescription';
-                            pair.append(term, textElement('dd', value));
-                            list.append(pair);
-                        };
-                        const ms = key => read(item, key).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' ms';
-                        const reasons = { NotCached: 'Not cached', Expired: 'Cache expired', LibraryChanged: 'Library changed' };
-                        add('Last generated', new Date(read(item, 'generatedAt')).toLocaleString());
-                        add('Generation time', ms('durationMs'));
-                        add('Episodes', read(item, 'episodeCount').toLocaleString());
-                        add('RSS size', read(item, 'rssBytes').toLocaleString() + ' bytes');
-                        add('Album processing', ms('albumProcessingMs'));
-                        add('Media inspection', ms('mediaInspectionMs'));
-                        add('RSS generation', ms('rssGenerationMs'));
-                        add('Rebuild reason', reasons[read(item, 'reason')] ?? 'Unknown');
-                        body.replaceChildren(list);
-                    } catch {
-                        if (settings.diagnostics === request) settings.diagnostics = null;
-                        body.textContent = 'Diagnostics unavailable. Close and reopen to retry.';
-                    }
+                    control('refreshDiagnostics').hidden = !control('feedList').querySelector('.podcastDiagnostics[open]');
+                    if (details.open) void showDiagnostics(body, settings);
                 });
                 details.open = Boolean(feed.diagnosticsOpen);
                 return details;
+            }
+
+            async function showDiagnostics(body, settings) {
+                body.textContent = 'Loading diagnostics…';
+                const request = settings.diagnostics ??= cachedDiagnostics();
+                try {
+                    const items = await request;
+                    if (settings.diagnostics !== request) return;
+                    const item = items.get(body.dataset.feedId);
+                    if (!item) {
+                        body.textContent = 'No current cached feed. Refresh diagnostics after the next successful generation.';
+                        return;
+                    }
+                    const list = document.createElement('dl');
+                    const add = (label, value) => {
+                        const pair = document.createElement('div');
+                        const term = textElement('dt', label);
+                        term.className = 'fieldDescription';
+                        pair.append(term, textElement('dd', value));
+                        list.append(pair);
+                    };
+                    const ms = key => read(item, key).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' ms';
+                    const reasons = { NotCached: 'Not cached', Expired: 'Cache expired', LibraryChanged: 'Library changed' };
+                    add('Last generated', new Date(read(item, 'generatedAt')).toLocaleString());
+                    add('Generation time', ms('durationMs'));
+                    add('Episodes', read(item, 'episodeCount').toLocaleString());
+                    add('RSS size', read(item, 'rssBytes').toLocaleString() + ' bytes');
+                    add('Album processing', ms('albumProcessingMs'));
+                    add('Media inspection', ms('mediaInspectionMs'));
+                    add('RSS generation', ms('rssGenerationMs'));
+                    add('Rebuild reason', reasons[read(item, 'reason')] ?? 'Unknown');
+                    body.replaceChildren(list);
+                } catch {
+                    if (settings.diagnostics && settings.diagnostics !== request) return;
+                    settings.diagnostics = null;
+                    body.textContent = 'Diagnostics unavailable. Refresh diagnostics to retry.';
+                }
             }
 
             function renderFeeds() {
@@ -609,6 +622,7 @@
                 const enabledDirty = preserveGlobalDraft && config && control('enabled').checked !== config.enabled;
                 const lifetimeDirty = preserveGlobalDraft && config && control('lifetime').valueAsNumber !== config.rssCacheLifetimeSeconds;
                 config = settings;
+                control('refreshDiagnostics').hidden = true;
                 stale = false;
                 closeEditor();
                 resetUrlEditor();
@@ -934,6 +948,17 @@
                 (stale ? control('reload') : control('editUrl')).focus();
             });
             control('urlForm').addEventListener('submit', saveUrl);
+            control('refreshDiagnostics').addEventListener('click', async event => {
+                const button = event.currentTarget;
+                button.disabled = true;
+                try {
+                    config.diagnostics = null;
+                    const panels = control('feedList').querySelectorAll('.podcastDiagnostics[open] [data-feed-id]');
+                    await Promise.all(Array.from(panels, body => showDiagnostics(body, config)));
+                } finally {
+                    button.disabled = false;
+                }
+            });
             control('reload').addEventListener('click', () => {
                 if (!editor || window.confirm('Reload settings and discard unsaved feed changes?')) void reload();
             });
