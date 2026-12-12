@@ -33,6 +33,8 @@ jobs:
               raise SystemExit('Project and meta.json must specify the same numeric plugin version')
           if os.environ['GITHUB_REF_TYPE'] == 'tag' and os.environ['GITHUB_REF_NAME'] != 'v' + version:
               raise SystemExit(f'Expected tag v{version}')
+      - name: Test release tooling
+        run: python3 -m unittest discover -s tests/release -p 'test_*.py'
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
