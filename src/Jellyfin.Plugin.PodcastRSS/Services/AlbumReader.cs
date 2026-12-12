@@ -108,6 +108,10 @@ public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService
         {
             throw new LibraryUnavailableException(FailureKind.StorageUnavailable, ex);
         }
+        catch (TimeoutException ex)
+        {
+            throw new LibraryUnavailableException(FailureKind.DeadlineExceeded, ex);
+        }
         catch (System.Data.Common.DbException ex)
         {
             throw new LibraryUnavailableException(FailureKind.LibraryQuery, ex);

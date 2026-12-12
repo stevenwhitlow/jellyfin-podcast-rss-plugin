@@ -58,9 +58,9 @@ public sealed class FeedCache(TimeProvider clock, LibraryEventInvalidator events
     {
         lock (_lock)
         {
-            if (_revision != settings.Revision || generation != events.Generation) { return null; }
-            if (slot.Value is { } previous) { _bytes -= previous.Bytes.Length; }
-            while (_bytes + bytes.Length > MaxCacheBytes)
+            if (bytes.Length > MaxCacheBytes || _revision != settings.Revision || generation != events.Generation) { return null; }
+            var previousBytes = slot.Value?.Bytes.Length ?? 0;
+            while (_bytes - previousBytes + bytes.Length > MaxCacheBytes)
             {
                 Slot? oldest = null;
                 foreach (var candidate in _slots.Values)
@@ -77,7 +77,7 @@ public sealed class FeedCache(TimeProvider clock, LibraryEventInvalidator events
                 oldest.Reason = RebuildReason.NotCached;
             }
 
-            _bytes += bytes.Length;
+            _bytes += bytes.Length - previousBytes;
             // Generation and revision guard the build; only reuse time counts against the TTL.
             return slot.Value = new Entry(bytes, tag, generation, clock.GetTimestamp(), clock.GetUtcNow(), metrics);
         }

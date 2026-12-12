@@ -104,6 +104,32 @@ public sealed class FeedTests
     }
 
     [Fact]
+    public void AlbumLookupClassifiesAvailabilityErrorsButPropagatesUnexpectedFailures()
+    {
+        var library = DispatchProxy.Create<ILibraryManager, EventLibrary>();
+        var source = (EventLibrary)(object)library;
+        var reader = new AlbumReader(new JellyfinLibraryAdapter(library, null!), new MediaFileService(), TimeProvider.System);
+        void Check(Exception cause, FailureKind expected)
+        {
+            source.LookupFailure = cause;
+            var failure = Assert.Throws<LibraryUnavailableException>(() => reader.AlbumExists(Feed.AlbumId));
+            Assert.Equal(expected, failure.Kind);
+            Assert.Same(cause, failure.InnerException);
+        }
+
+        Check(new TimeoutException(), FailureKind.DeadlineExceeded);
+        Check(new QueryException(), FailureKind.LibraryQuery);
+        Check(new IOException(), FailureKind.StorageUnavailable);
+        Check(new UnauthorizedAccessException(), FailureKind.StorageUnavailable);
+        source.LookupFailure = new InvalidOperationException();
+        Assert.Same(source.LookupFailure, Assert.Throws<InvalidOperationException>(() => reader.AlbumExists(Feed.AlbumId)));
+        source.LookupFailure = new OperationCanceledException();
+        Assert.Same(source.LookupFailure, Assert.Throws<OperationCanceledException>(() => reader.AlbumExists(Feed.AlbumId)));
+    }
+
+    private sealed class QueryException : System.Data.Common.DbException;
+
+    [Fact]
     public async Task CacheRejectsInFlightEntriesAcrossEventsExpiryAndRevisions()
     {
         var library = DispatchProxy.Create<ILibraryManager, EventLibrary>();
@@ -123,7 +149,7 @@ public sealed class FeedTests
         Assert.Empty(cache.Diagnostics(settings));
 
         generation = events.Generation;
-        clock.Seconds = 14; // A 12-second build exceeds the 10-second reuse lifetime.
+        clock.Seconds = 14; // Publication after a 12-second build starts a 10-second lifetime.
         var metrics = new GenerationMetrics(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(9),
             TimeSpan.FromSeconds(1), 42, slot.Reason);
         var fresh = cache.Publish(slot, settings, [1, 2], "etag", generation, metrics);
@@ -136,6 +162,15 @@ public sealed class FeedTests
         Assert.Equal(2, snapshot.RssBytes);
         Assert.Equal("NotCached", snapshot.Reason);
         Assert.Empty(cache.Diagnostics(Settings(Feed, 2)));
+
+        var other = cache.GetSlot(settings, Feed with { Id = Guid.NewGuid() })!;
+        var neighbor = cache.Publish(other, settings, [3], "other", generation, default);
+        Assert.NotNull(neighbor);
+        var oversized = GC.AllocateUninitializedArray<byte>(32 * 1024 * 1024 + 1);
+        Assert.Null(cache.Publish(slot, settings, oversized, "oversized", generation, metrics));
+        Assert.Same(fresh, cache.Find(slot, settings));
+        Assert.Same(neighbor, cache.Find(other, settings));
+
         clock.Seconds = 23;
         Assert.Same(fresh, cache.Find(slot, settings));
         clock.Seconds = 24;
@@ -255,6 +290,7 @@ public sealed class FeedTests
     public class EventLibrary : DispatchProxy
     {
         private readonly Dictionary<string, EventHandler<ItemChangeEventArgs>> _handlers = [];
+        public Exception? LookupFailure { get; set; }
 
         public void Change(string eventName)
         {
@@ -264,6 +300,7 @@ public sealed class FeedTests
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             var name = targetMethod!.Name;
+            if (name == nameof(ILibraryManager.GetItemById) && LookupFailure is { } error) throw error;
             if (name.StartsWith("add_", StringComparison.Ordinal)) { _handlers.Add(name[4..], (EventHandler<ItemChangeEventArgs>)args![0]!); }
             else if (name.StartsWith("remove_", StringComparison.Ordinal)) { _handlers.Remove(name[7..]); }
             else { throw new InvalidOperationException(); }
