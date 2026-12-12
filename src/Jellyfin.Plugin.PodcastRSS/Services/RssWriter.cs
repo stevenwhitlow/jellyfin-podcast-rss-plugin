@@ -176,7 +176,7 @@ internal static class RssWriter
     {
         public override void Write(byte[] buffer, int offset, int count)
         {
-            if (count > MaxBytes - Position) { throw new LibraryUnavailableException(); }
+            if (count > MaxBytes - Position) { throw new LibraryUnavailableException(FailureKind.FeedTooLarge); }
             base.Write(buffer, offset, count);
         }
     }

@@ -1,12 +1,9 @@
 using MediaBrowser.Controller.Entities.Audio;
-using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.PodcastRSS;
 
-public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService files, ILogger<AlbumReader> logger)
+public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService files)
 {
-    private int _warnedSkippedMedia;
-
     public bool AlbumExists(Guid id) => WithLibraryErrors(() => library.FindAlbum(id) is not null);
 
     public AlbumSearchPage Search(Guid? libraryId, string? search, int offset, int limit, CancellationToken cancellationToken) =>
@@ -18,24 +15,25 @@ public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService
         var album = library.FindAlbum(albumId);
         if (album is null) return null;
         var roots = library.Roots(album);
-        if (roots.Length == 0 || !roots.Any(Directory.Exists)) { throw new LibraryUnavailableException(); }
+        if (roots.Length == 0 || !roots.Any(Directory.Exists)) { throw new LibraryUnavailableException(FailureKind.StorageUnavailable); }
         var episodes = new List<PodcastEpisode>();
-        var storageFailure = false;
+        var ineligible = 0;
+        var unavailable = 0;
         foreach (var track in library.Tracks(album, ct))
         {
             ct.ThrowIfCancellationRequested();
             var source = JellyfinLibraryAdapter.AudioSource(track);
             if (source is null)
             {
-                WarnSkipped();
+                ineligible++;
                 continue;
             }
 
             using var opened = files.Open(source.Value.Path, roots, source.Value.ContentType, artwork: false, out var outcome)?.Stream;
             if (opened is null)
             {
-                if (outcome == OpenOutcome.StorageFailure) { storageFailure = true; }
-                WarnSkipped();
+                if (outcome == OpenOutcome.StorageFailure) { unavailable++; }
+                else { ineligible++; }
                 continue;
             }
 
@@ -46,11 +44,15 @@ public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService
 
         // An album whose indexed tracks are all unsupported stays an empty feed,
         // but losing every otherwise eligible file to storage is an outage.
-        if (episodes.Count == 0 && storageFailure) { throw new LibraryUnavailableException(); }
+        if (episodes.Count == 0 && unavailable > 0) { throw new LibraryUnavailableException(FailureKind.StorageUnavailable); }
 
         ct.ThrowIfCancellationRequested();
         using var artwork = files.Open(JellyfinLibraryAdapter.ArtworkPath(album), library.ArtworkRoots(album), null, artwork: true)?.Stream;
-        return new PodcastAlbum(album.Id, album.Name, album.Overview, JellyfinLibraryAdapter.Author(album), artwork is not null, episodes.ToArray());
+        return new PodcastAlbum(album.Id, album.Name, album.Overview, JellyfinLibraryAdapter.Author(album), artwork is not null, episodes.ToArray())
+        {
+            IneligibleTracks = ineligible,
+            UnavailableTracks = unavailable
+        };
     });
 
     public OpenMedia? OpenAudio(Guid albumId, Guid trackId, CancellationToken ct) => WithLibraryErrors(() =>
@@ -63,7 +65,6 @@ public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService
         var source = JellyfinLibraryAdapter.AudioSource(track);
         if (source is null)
         {
-            WarnSkipped();
             return null;
         }
 
@@ -89,13 +90,6 @@ public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService
         return result;
     }
 
-    private void WarnSkipped()
-    {
-        // A single sanitized warning per reader avoids log floods on repeated polls.
-        if (Interlocked.Exchange(ref _warnedSkippedMedia, 1) == 0)
-            logger.LogWarning("Some podcast tracks were skipped because their source is unsupported or unavailable.");
-    }
-
     private static DateTimeOffset? AsOffset(DateTime? date)
     {
         if (!date.HasValue || date.Value == default) return null;
@@ -106,8 +100,13 @@ public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService
     private static T WithLibraryErrors<T>(Func<T> action)
     {
         try { return action(); }
-        catch (OperationCanceledException) { throw; }
-        catch (LibraryUnavailableException) { throw; }
-        catch (Exception) { throw new LibraryUnavailableException(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new LibraryUnavailableException(FailureKind.StorageUnavailable, ex);
+        }
+        catch (System.Data.Common.DbException ex)
+        {
+            throw new LibraryUnavailableException(FailureKind.LibraryQuery, ex);
+        }
     }
 }

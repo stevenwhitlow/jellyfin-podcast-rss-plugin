@@ -53,9 +53,9 @@ public sealed class FeedConfiguration
                 ValidateStored(_stored);
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            _logger.LogError("Podcast RSS configuration could not be loaded; delivery is disabled and the original file was preserved.");
+            _logger.LogError("Podcast RSS configuration could not be loaded ({ExceptionType}); delivery is disabled and the original file was preserved.", ex.GetType().Name);
             _stored = new PluginConfiguration { SchemaVersion = 1, Revision = 0, InstanceId = Guid.Empty, Feeds = [], StartupError = "Configuration could not be loaded; restore or repair the configuration file and restart." };
             _startupFailed = true;
         }
@@ -133,13 +133,17 @@ public sealed class FeedConfiguration
     private void Commit(PluginConfiguration candidate)
     {
         try { Persist(candidate); }
-        catch (Exception) { _logger.LogError("Podcast RSS configuration could not be saved."); throw new ConfigurationException("Configuration could not be saved.", 500); }
+        catch (Exception ex)
+        {
+            _logger.LogError("Podcast RSS configuration could not be saved ({ExceptionType}).", ex.GetType().Name);
+            throw new ConfigurationException("Configuration could not be saved.", 500);
+        }
         _stored = candidate;
         var snapshot = Snapshot(candidate);
         _publish(Clone(candidate));
         Volatile.Write(ref _current, snapshot);
         try { Changed?.Invoke(this, snapshot); }
-        catch (Exception) { _logger.LogWarning("Podcast RSS configuration change notification failed."); }
+        catch (Exception ex) { _logger.LogWarning("Podcast RSS configuration change notification failed ({ExceptionType}).", ex.GetType().Name); }
         _logger.LogInformation("Podcast RSS committed configuration revision {Revision}.", candidate.Revision);
     }
 

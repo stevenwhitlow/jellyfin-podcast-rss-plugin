@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
 using Microsoft.Net.Http.Headers;
 
 namespace Jellyfin.Plugin.PodcastRSS;
@@ -11,13 +10,15 @@ namespace Jellyfin.Plugin.PodcastRSS;
 [AllowAnonymous]
 [Route("PodcastRSS/{slug}")]
 public sealed class PodcastController(AlbumReader albums, FeedCache cache, LibraryEventInvalidator events,
-    DeliveryLimits limits, TimeProvider clock, ILogger<PodcastController> logger) : ControllerBase
+    DeliveryLimits limits, TimeProvider clock, DeliveryDiagnostics diagnostics) : ControllerBase
 {
     [HttpGet("rss.xml")]
     [HttpHead("rss.xml")]
     public async Task<IActionResult> Rss([FromRoute] string slug)
     {
         SetPrivacyHeaders();
+        FeedDefinition? activeFeed = null;
+        var operation = Operation.RssLookup;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
         try
@@ -26,6 +27,8 @@ public sealed class PodcastController(AlbumReader albums, FeedCache cache, Libra
             {
                 if (Access(slug, "rss.xml") is not { } access) { return NotFound(); }
                 var (settings, feed) = access;
+                activeFeed = feed;
+                operation = Operation.RssLookup;
                 if (cache.GetSlot(settings, feed) is not { } slot) { continue; }
                 var entry = cache.Find(slot, settings);
                 if (entry is null)
@@ -40,6 +43,7 @@ public sealed class PodcastController(AlbumReader albums, FeedCache cache, Libra
                             using var permit = limits.TryMetadata();
                             if (permit is null) { return Overloaded(); }
                             var generation = events.Generation;
+                            operation = Operation.AlbumRead;
                             var album = albums.Read(feed.AlbumId, deadline.Token);
                             if (album is null)
                             {
@@ -47,11 +51,9 @@ public sealed class PodcastController(AlbumReader albums, FeedCache cache, Libra
                                 return NotFound();
                             }
 
+                            operation = Operation.RssGeneration;
                             var (bytes, tag, undated) = RssWriter.Build(settings, feed, album, clock.GetUtcNow(), deadline.Token);
-                            if (undated && limits.ShouldLogUndated(clock))
-                            {
-                                logger.LogWarning("Podcast RSS omitted synthetic dates for invalid or ambiguous track numbering in feed {FeedId}.", feed.Id);
-                            }
+                            diagnostics.FeedWarnings(feed, album, undated);
                             deadline.Token.ThrowIfCancellationRequested();
                             if (!IsRevisionCurrent(settings)) { continue; }
                             entry = cache.Publish(slot, settings, bytes, tag, generation);
@@ -87,7 +89,7 @@ public sealed class PodcastController(AlbumReader albums, FeedCache cache, Libra
         }
         catch (Exception e)
         {
-            return Failure(e);
+            return Failure(e, operation, activeFeed);
         }
     }
 
@@ -102,6 +104,7 @@ public sealed class PodcastController(AlbumReader albums, FeedCache cache, Libra
     private IActionResult Media(string slug, string? trackId)
     {
         SetPrivacyHeaders();
+        FeedDefinition? activeFeed = null;
         var resource = trackId is null ? "artwork" : $"audio/{trackId}";
         var id = Guid.Empty;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
@@ -112,6 +115,7 @@ public sealed class PodcastController(AlbumReader albums, FeedCache cache, Libra
             {
                 if (Access(slug, resource) is not { } access) { return NotFound(); }
                 var (settings, feed) = access;
+                activeFeed = feed;
                 if (trackId is not null && (trackId.Length != 32 || trackId.AsSpan().ContainsAnyExcept("0123456789abcdef".AsSpan())
                     || !Guid.TryParseExact(trackId, "N", out id) || id == Guid.Empty))
                 {
@@ -156,7 +160,7 @@ public sealed class PodcastController(AlbumReader albums, FeedCache cache, Libra
         }
         catch (Exception e)
         {
-            return Failure(e);
+            return Failure(e, trackId is null ? Operation.ArtworkDelivery : Operation.AudioDelivery, activeFeed);
         }
     }
 
@@ -199,11 +203,11 @@ public sealed class PodcastController(AlbumReader albums, FeedCache cache, Libra
         return StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
 
-    private IActionResult Failure(Exception exception)
+    private IActionResult Failure(Exception exception, Operation operation, FeedDefinition? feed)
     {
         if (exception is OperationCanceledException && HttpContext.RequestAborted.IsCancellationRequested) { return new EmptyResult(); }
+        diagnostics.Failure(operation, exception, feed);
         if (exception is LibraryUnavailableException or OperationCanceledException) { return Overloaded(); }
-        if (limits.ShouldLogFailure(clock)) { logger.LogError("Podcast RSS delivery failed unexpectedly."); }
         return StatusCode(StatusCodes.Status500InternalServerError);
     }
 
@@ -221,8 +225,6 @@ public sealed class DeliveryLimits
 {
     private readonly SemaphoreSlim _metadata = new(4, 4);
     private int _streams;
-    private long _lastFailure;
-    private long _lastUndated;
 
     public IDisposable? TryMetadata() => _metadata.Wait(0) ? new Permit(() => _metadata.Release()) : null;
 
@@ -237,17 +239,6 @@ public sealed class DeliveryLimits
                 return new Permit(() => Interlocked.Decrement(ref _streams));
             }
         }
-    }
-
-    internal bool ShouldLogFailure(TimeProvider clock) => ShouldLog(clock, ref _lastFailure);
-    internal bool ShouldLogUndated(TimeProvider clock) => ShouldLog(clock, ref _lastUndated);
-
-    private static bool ShouldLog(TimeProvider clock, ref long lastLog)
-    {
-        var last = Interlocked.Read(ref lastLog);
-        var now = clock.GetTimestamp();
-        return (last == 0 || clock.GetElapsedTime(last, now) >= TimeSpan.FromMinutes(1))
-            && Interlocked.CompareExchange(ref lastLog, now, last) == last;
     }
 
     private sealed class Permit(Action release) : IDisposable

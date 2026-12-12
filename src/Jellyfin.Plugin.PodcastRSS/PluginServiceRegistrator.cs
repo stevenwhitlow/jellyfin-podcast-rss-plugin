@@ -17,6 +17,7 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         services.AddHostedService(provider => provider.GetRequiredService<LibraryEventInvalidator>());
         services.AddSingleton<FeedCache>();
         services.AddSingleton<DeliveryLimits>();
+        services.AddSingleton<DeliveryDiagnostics>();
         services.AddScoped<FeedConfigurationFilter>();
         services.Configure<MvcOptions>(options => options.Filters.AddService<FeedConfigurationFilter>());
     }

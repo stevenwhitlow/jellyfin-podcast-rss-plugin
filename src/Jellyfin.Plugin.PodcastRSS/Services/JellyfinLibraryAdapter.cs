@@ -96,7 +96,8 @@ public sealed class JellyfinLibraryAdapter(ILibraryManager library, IServerAppli
                 (ItemSortBy.IndexNumber, SortOrder.Ascending), (ItemSortBy.DateCreated, SortOrder.Ascending)];
             var page = library.GetItemsResult(query);
             total ??= page.TotalRecordCount;
-            if (total < 0 || total > MaximumIndexedTracks || total != page.TotalRecordCount
+            if (total > MaximumIndexedTracks) { throw new LibraryUnavailableException(FailureKind.TrackLimitExceeded); }
+            if (total < 0 || total != page.TotalRecordCount
                 || page.Items.Count != Math.Min(TrackPageSize, total.Value - offset))
             {
                 throw new LibraryUnavailableException();

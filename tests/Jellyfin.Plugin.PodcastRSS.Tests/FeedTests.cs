@@ -4,6 +4,7 @@ using System.Xml.Linq;
 using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -151,6 +152,65 @@ public sealed class FeedTests
         public long Seconds { get; set; }
         public override long TimestampFrequency => 1;
         public override long GetTimestamp() => Seconds;
+    }
+
+    [Fact]
+    public void FailuresAreSanitizedAndThrottledIndependentlyByFeedAndCategory()
+    {
+        var clock = new TestClock();
+        var log = new CaptureLogger();
+        var diagnostics = new DeliveryDiagnostics(clock, log);
+        var error = new LibraryUnavailableException(FailureKind.StorageUnavailable,
+            new IOException($"/private/media?token={Token}"));
+        diagnostics.Failure(Operation.AlbumRead, error, Feed);
+        clock.Seconds = 59;
+        diagnostics.Failure(Operation.AlbumRead, error, Feed);
+        var first = Assert.Single(log.Messages);
+        Assert.Contains("StorageUnavailable", first);
+        Assert.Contains("AlbumRead", first);
+        Assert.Contains("IOException", first);
+        Assert.Contains(Feed.Id.ToString(), first);
+        diagnostics.Failure(Operation.RssGeneration, new InvalidOperationException(Token), Feed);
+        Assert.Contains("Unexpected", log.Messages[1]);
+        var other = Feed with { Id = Guid.NewGuid() };
+        diagnostics.Failure(Operation.AlbumRead, error, other);
+        Assert.Contains(other.Id.ToString(), log.Messages[2]);
+        clock.Seconds = 60;
+        diagnostics.Failure(Operation.AlbumRead, error, Feed);
+        Assert.Equal(first, log.Messages[3]);
+        Assert.All(log.Messages, message =>
+        {
+            Assert.DoesNotContain(Token, message);
+            Assert.DoesNotContain("/private", message);
+        });
+    }
+
+    [Fact]
+    public void SkippedTracksAreSummarizedWithoutLoggingAlbumMetadata()
+    {
+        var log = new CaptureLogger();
+        var diagnostics = new DeliveryDiagnostics(new TestClock(), log);
+        var album = new PodcastAlbum(Feed.AlbumId, Token, null, null, false, [])
+            { IneligibleTracks = 2, UnavailableTracks = 3 };
+        diagnostics.FeedWarnings(Feed, album, false);
+        diagnostics.FeedWarnings(Feed, album, false);
+        var message = Assert.Single(log.Messages);
+        Assert.Contains("2 ineligible", message);
+        Assert.Contains("3 unavailable", message);
+        Assert.DoesNotContain(Token, message);
+    }
+
+    private sealed class CaptureLogger : ILogger<DeliveryDiagnostics>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            Assert.Null(exception);
+            Messages.Add(formatter(state, exception));
+        }
     }
 
     public class EventLibrary : DispatchProxy

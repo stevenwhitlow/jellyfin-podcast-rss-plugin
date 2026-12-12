@@ -7,7 +7,8 @@ namespace Jellyfin.Plugin.PodcastRSS;
 [ApiController]
 [Authorize(Policy = Policies.RequiresElevation)]
 [Route("PodcastRSS/Admin")]
-public sealed class ManagementController(AlbumReader albums, LibraryEventInvalidator invalidator, DeliveryLimits limits) : ControllerBase
+public sealed class ManagementController(AlbumReader albums, LibraryEventInvalidator invalidator,
+    DeliveryLimits limits, DeliveryDiagnostics diagnostics) : ControllerBase
 {
     [HttpGet("Albums")]
     public IActionResult Albums([FromQuery] Guid? libraryId, [FromQuery] string? search, [FromQuery] int offset = 0, [FromQuery] int limit = 50, CancellationToken cancellationToken = default)
@@ -20,9 +21,17 @@ public sealed class ManagementController(AlbumReader albums, LibraryEventInvalid
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
         try { return Ok(albums.Search(libraryId, search, offset, limit, deadline.Token)); }
-        catch (LibraryUnavailableException) { return StatusCode(503, new { message = "Library is temporarily unavailable." }); }
-        catch (OperationCanceledException) { return StatusCode(503, new { message = "Album lookup timed out." }); }
-        catch (Exception) { return StatusCode(500, new { message = "Album lookup failed." }); }
+        catch (Exception ex)
+        {
+            if (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                diagnostics.Failure(Operation.AlbumSearch, ex);
+            return ex switch
+            {
+                LibraryUnavailableException => StatusCode(503, new { message = "Library is temporarily unavailable." }),
+                OperationCanceledException => StatusCode(503, new { message = "Album lookup timed out." }),
+                _ => StatusCode(500, new { message = "Album lookup failed." })
+            };
+        }
     }
 
     [HttpPost("Feeds/{slug}/RotateToken")]
@@ -34,7 +43,11 @@ public sealed class ManagementController(AlbumReader albums, LibraryEventInvalid
         if (Plugin.Instance is null) return NotFound();
         try { Plugin.Instance.FeedConfiguration.Rotate(slug, request.Revision); return NoContent(); }
         catch (ConfigurationException ex) { return StatusCode(ex.StatusCode, new { message = ex.Message }); }
-        catch (Exception) { return StatusCode(500, new { message = "Token rotation failed." }); }
+        catch (Exception ex)
+        {
+            diagnostics.Failure(Operation.TokenRotation, ex);
+            return StatusCode(500, new { message = "Token rotation failed." });
+        }
     }
 }
 

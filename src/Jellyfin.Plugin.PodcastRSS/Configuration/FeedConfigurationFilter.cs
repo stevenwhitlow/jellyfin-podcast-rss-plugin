@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 namespace Jellyfin.Plugin.PodcastRSS;
 
 // Action filters run after the host controller's RequiresElevation authorization.
-public sealed class FeedConfigurationFilter(LibraryEventInvalidator invalidator) : IAsyncActionFilter
+public sealed class FeedConfigurationFilter(LibraryEventInvalidator invalidator, DeliveryDiagnostics diagnostics) : IAsyncActionFilter
 {
     private static readonly JsonSerializerOptions InputOptions = new(JsonDefaults.PascalCaseOptions)
     {
@@ -45,8 +45,14 @@ public sealed class FeedConfigurationFilter(LibraryEventInvalidator invalidator)
         }
         catch (JsonException) { context.Result = Error("Invalid configuration document.", 400); }
         catch (ConfigurationException ex) { context.Result = Error(ex.Message, ex.StatusCode); }
-        catch (LibraryUnavailableException) { context.Result = Error("Library is temporarily unavailable.", 503); }
-        catch (Exception) { context.Result = Error("Configuration could not be saved.", 500); }
+        catch (Exception ex)
+        {
+            if (ex is not OperationCanceledException || !context.HttpContext.RequestAborted.IsCancellationRequested)
+                diagnostics.Failure(Operation.ConfigurationUpdate, ex);
+            context.Result = ex is LibraryUnavailableException
+                ? Error("Library is temporarily unavailable.", 503)
+                : Error("Configuration could not be saved.", 500);
+        }
     }
 
     private static ObjectResult Error(string message, int status) => new(new { message }) { StatusCode = status };
