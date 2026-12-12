@@ -18,6 +18,22 @@
             display: none;
         }
 
+        #PodcastRSSConfigPage [data-control="albumList"] button {
+            display: inline-block;
+            max-inline-size: 100%;
+            white-space: normal;
+            overflow-wrap: anywhere;
+            text-align: start;
+        }
+
+        #PodcastRSSConfigPage .podcastAlbumId {
+            display: block;
+            margin-top: 0.25em;
+            font-size: 0.85em;
+            overflow-wrap: anywhere;
+            text-transform: none;
+        }
+
         #PodcastRSSConfigPage [data-control="feeds"] > legend {
             padding: 0;
             font-size: 1.4em;
@@ -381,21 +397,20 @@
                 ].filter(Boolean).join(' · ');
             }
 
-            function describeAlbum(album) {
-                const title = 'Album: ' + (album.name || 'Unavailable');
-                const details = describeAlbumDetails(album);
-                return details ? title + ' · ' + details : title;
-            }
-
-            function describeAlbumId(id) {
+            function albumLabel(id) {
                 const key = guid(id);
                 const album = albums.get(key);
-                if (album) return describeAlbum(album);
-                return albums.has(key) ? 'Album: Unavailable' : 'Album: Looking up name…';
+                const name = album?.name || (albums.has(key) ? 'Unavailable' : 'Looking up name…');
+                const details = album && describeAlbumDetails(album);
+                const identifier = textElement('code', 'ID: ' + key);
+                identifier.className = 'podcastAlbumId fieldDescription';
+                const label = document.createDocumentFragment();
+                label.append('Album: ' + name + (details ? ' · ' + details : ''), identifier);
+                return label;
             }
 
             function showSelection() {
-                control('selection').textContent = editor.albumId ? describeAlbumId(editor.albumId) : 'Choose a source album below.';
+                control('selection').replaceChildren(editor.albumId ? albumLabel(editor.albumId) : 'Choose a source album below.');
             }
 
             function subscriptionUrl(feed) {
@@ -500,9 +515,10 @@
                     if (album?.name) metadata.append(textElement('code', feed.slug), ' · ');
                     metadata.append(type);
                     identity.append(title, metadata);
-                    const source = album?.name ? describeAlbumDetails(album) : describeAlbumId(feed.albumId);
+                    const source = album?.name ? describeAlbumDetails(album) : albumLabel(feed.albumId);
                     if (source) {
-                        const details = textElement('p', source);
+                        const details = document.createElement('p');
+                        details.append(source);
                         details.className = 'fieldDescription';
                         identity.append(details);
                     }
@@ -700,7 +716,9 @@
                         for (const name of ['id', 'name', 'artist', 'library']) album[name] = read(item, name);
                         albums.set(guid(album.id), album);
                         const row = document.createElement('li');
-                        row.append(button(describeAlbum(album), () => selectAlbum(album)));
+                        const select = button('', () => selectAlbum(album));
+                        select.append(albumLabel(album.id));
+                        row.append(select);
                         control('albumList').append(row);
                     }
                     showSelection();
