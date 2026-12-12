@@ -44,6 +44,7 @@ public sealed class PodcastController(AlbumReader albums, FeedCache cache, Libra
                             if (permit is null) { return Overloaded(); }
                             var generation = events.Generation;
                             operation = Operation.AlbumRead;
+                            var started = clock.GetTimestamp();
                             var album = albums.Read(feed.AlbumId, deadline.Token);
                             if (album is null)
                             {
@@ -52,12 +53,16 @@ public sealed class PodcastController(AlbumReader albums, FeedCache cache, Libra
                             }
 
                             operation = Operation.RssGeneration;
+                            var rssStarted = clock.GetTimestamp();
                             var (bytes, tag, undated) = RssWriter.Build(settings, feed, album, clock.GetUtcNow(), deadline.Token);
+                            var metrics = new GenerationMetrics(clock.GetElapsedTime(started, rssStarted) - album.MediaInspection,
+                                album.MediaInspection, clock.GetElapsedTime(rssStarted), album.Episodes.Count, slot.Reason);
                             diagnostics.FeedWarnings(feed, album, undated);
                             deadline.Token.ThrowIfCancellationRequested();
                             if (!IsRevisionCurrent(settings)) { continue; }
                             entry = cache.Publish(slot, settings, bytes, tag, generation);
                             if (entry is null) { continue; }
+                            diagnostics.FeedGenerated(feed, metrics, bytes.Length);
                         }
                     }
                     finally

@@ -2,7 +2,7 @@ using MediaBrowser.Controller.Entities.Audio;
 
 namespace Jellyfin.Plugin.PodcastRSS;
 
-public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService files)
+public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService files, TimeProvider clock)
 {
     public bool AlbumExists(Guid id) => WithLibraryErrors(() => library.FindAlbum(id) is not null);
 
@@ -19,6 +19,7 @@ public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService
         var episodes = new List<PodcastEpisode>();
         var ineligible = 0;
         var unavailable = 0;
+        var inspection = TimeSpan.Zero;
         foreach (var track in library.Tracks(album, ct))
         {
             ct.ThrowIfCancellationRequested();
@@ -29,7 +30,9 @@ public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService
                 continue;
             }
 
+            var started = clock.GetTimestamp();
             using var opened = files.Open(source.Value.Path, roots, source.Value.ContentType, artwork: false, out var outcome)?.Stream;
+            inspection += clock.GetElapsedTime(started);
             if (opened is null)
             {
                 if (outcome == OpenOutcome.StorageFailure) { unavailable++; }
@@ -50,6 +53,7 @@ public sealed class AlbumReader(JellyfinLibraryAdapter library, MediaFileService
         using var artwork = files.Open(JellyfinLibraryAdapter.ArtworkPath(album), library.ArtworkRoots(album), null, artwork: true)?.Stream;
         return new PodcastAlbum(album.Id, album.Name, album.Overview, JellyfinLibraryAdapter.Author(album), artwork is not null, episodes.ToArray())
         {
+            MediaInspection = inspection,
             IneligibleTracks = ineligible,
             UnavailableTracks = unavailable
         };

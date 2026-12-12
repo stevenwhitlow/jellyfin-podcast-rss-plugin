@@ -115,6 +115,7 @@ public sealed class FeedTests
         var settings = Settings(Feed);
         var slot = cache.GetSlot(settings, Feed)!;
         Assert.Null(cache.Find(slot, settings));
+        Assert.Equal(RebuildReason.NotCached, slot.Reason);
         var generation = events.Generation;
         clock.Seconds = 2;
         source.Change("ItemUpdated");
@@ -128,9 +129,12 @@ public sealed class FeedTests
         Assert.Same(fresh, cache.Find(slot, settings));
         clock.Seconds = 24;
         Assert.Null(cache.Find(slot, settings));
+        Assert.Equal(RebuildReason.Expired, slot.Reason);
         Assert.NotNull(cache.Publish(slot, settings, [3], "etag", generation));
         source.Change("ItemRemoved");
         Assert.Null(cache.Find(slot, settings));
+        Assert.Null(cache.Find(slot, settings)); // Recheck under the rebuild gate.
+        Assert.Equal(RebuildReason.LibraryChanged, slot.Reason);
         cache.Advance(2);
         Assert.Null(cache.GetSlot(settings, Feed));
         Assert.Null(cache.Publish(slot, settings, [4], "etag", events.Generation));
@@ -200,15 +204,36 @@ public sealed class FeedTests
         Assert.DoesNotContain(Token, message);
     }
 
+    [Fact]
+    public void SlowGenerationWarningsAreLimitedWithoutLosingDebugMeasurements()
+    {
+        var clock = new TestClock();
+        var log = new CaptureLogger();
+        var diagnostics = new DeliveryDiagnostics(clock, log);
+        var metrics = new GenerationMetrics(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3),
+            TimeSpan.FromSeconds(1), 12, RebuildReason.Expired);
+        diagnostics.FeedGenerated(Feed, metrics with { MediaInspection = TimeSpan.Zero }, 512);
+        diagnostics.FeedGenerated(Feed, metrics, 512);
+        diagnostics.FeedGenerated(Feed, metrics, 512);
+        clock.Seconds = 60;
+        diagnostics.FeedGenerated(Feed, metrics, 512);
+        Assert.Equal([LogLevel.Debug, LogLevel.Warning, LogLevel.Debug, LogLevel.Warning], log.Levels);
+        Assert.Contains("5000", log.Messages[1]);
+        Assert.Contains("Expired", log.Messages[1]);
+        Assert.DoesNotContain(Token, log.Messages[1]);
+    }
+
     private sealed class CaptureLogger : ILogger<DeliveryDiagnostics>
     {
         public List<string> Messages { get; } = [];
+        public List<LogLevel> Levels { get; } = [];
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
             Assert.Null(exception);
+            Levels.Add(level);
             Messages.Add(formatter(state, exception));
         }
     }

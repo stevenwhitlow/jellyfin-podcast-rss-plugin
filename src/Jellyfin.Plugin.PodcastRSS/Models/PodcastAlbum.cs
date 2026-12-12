@@ -5,6 +5,7 @@ public sealed record PodcastAlbum(Guid Id, string Title, string? Description, st
 {
     internal int IneligibleTracks { get; init; }
     internal int UnavailableTracks { get; init; }
+    internal TimeSpan MediaInspection { get; init; }
 }
 
 public sealed record PodcastEpisode(Guid Id, string Title, string? Description,

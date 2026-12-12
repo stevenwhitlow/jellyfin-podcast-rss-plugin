@@ -13,6 +13,7 @@ public sealed class LibraryEventInvalidator(ILibraryManager library, ILogger<Lib
     private long _generation;
     private int _subscribed;
     private int _healthy;
+    private long _nextDebugSample;
 
     public long Generation => Interlocked.Read(ref _generation);
     public bool RefreshDegraded => Volatile.Read(ref _healthy) == 0;
@@ -44,6 +45,14 @@ public sealed class LibraryEventInvalidator(ILibraryManager library, ILogger<Lib
         if (args.Item is not (Movie or Episode) || args.Parent is MusicAlbum)
         {
             Interlocked.Increment(ref _generation);
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                var next = Volatile.Read(ref _nextDebugSample);
+                var now = Environment.TickCount64;
+                if (now >= next && Interlocked.CompareExchange(ref _nextDebugSample, now + 60_000, next) == next)
+                    logger.LogDebug("Podcast RSS library invalidation sample: {ItemType} (at most once per minute).",
+                        args.Item?.GetType().Name);
+            }
         }
     }
 

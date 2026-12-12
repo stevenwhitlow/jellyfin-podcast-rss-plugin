@@ -6,12 +6,20 @@ namespace Jellyfin.Plugin.PodcastRSS;
 internal enum FailureKind
 {
     LibraryQuery, StorageUnavailable, TrackLimitExceeded, FeedTooLarge, DeadlineExceeded,
-    Unexpected, SkippedTracks, UndatedTracks
+    Unexpected, SkippedTracks, UndatedTracks, SlowGeneration
 }
 
 internal enum Operation
 {
     RssLookup, AlbumRead, RssGeneration, AudioDelivery, ArtworkDelivery, AlbumSearch, ConfigurationUpdate, TokenRotation
+}
+
+internal enum RebuildReason { NotCached, Expired, LibraryChanged }
+
+internal readonly record struct GenerationMetrics(TimeSpan AlbumProcessing, TimeSpan MediaInspection,
+    TimeSpan RssGeneration, int EpisodeCount, RebuildReason Reason)
+{
+    public TimeSpan Total => AlbumProcessing + MediaInspection + RssGeneration;
 }
 
 public sealed class DeliveryDiagnostics(TimeProvider clock, ILogger<DeliveryDiagnostics> logger)
@@ -48,6 +56,17 @@ public sealed class DeliveryDiagnostics(TimeProvider clock, ILogger<DeliveryDiag
         logger.Log(kind == FailureKind.Unexpected ? LogLevel.Error : LogLevel.Warning,
             "Podcast RSS {Operation} failed for feed {FeedId}: {Category} ({ExceptionType}).",
             operation, feed?.Id, kind, cause.GetType().Name);
+    }
+
+    internal void FeedGenerated(FeedDefinition feed, GenerationMetrics metrics, int rssBytes)
+    {
+        var slow = metrics.Total >= TimeSpan.FromSeconds(5);
+        var level = slow && ShouldLog(feed, FailureKind.SlowGeneration) ? LogLevel.Warning : LogLevel.Debug;
+        if (!logger.IsEnabled(level)) return;
+        logger.Log(level, "Podcast RSS feed {FeedId} generated in {TotalMs:F1} ms: album {AlbumMs:F1} ms, media inspection {MediaMs:F1} ms, RSS {RssMs:F1} ms. {Episodes} episodes, {RssBytes} bytes. Reason: {Reason}.",
+            feed.Id, metrics.Total.TotalMilliseconds, metrics.AlbumProcessing.TotalMilliseconds,
+            metrics.MediaInspection.TotalMilliseconds, metrics.RssGeneration.TotalMilliseconds,
+            metrics.EpisodeCount, rssBytes, metrics.Reason);
     }
 
     internal void FeedWarnings(FeedDefinition feed, PodcastAlbum album, bool undated)

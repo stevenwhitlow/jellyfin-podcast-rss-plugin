@@ -44,6 +44,7 @@ public sealed class FeedCache(TimeProvider clock, LibraryEventInvalidator events
         {
             if (_revision != settings.Revision || slot.Value is not { } entry) { return null; }
             if (IsCurrent(entry, settings)) { return entry; }
+            slot.Reason = entry.Generation != events.Generation ? RebuildReason.LibraryChanged : RebuildReason.Expired;
             _bytes -= entry.Bytes.Length;
             slot.Value = null;
             return null;
@@ -73,6 +74,7 @@ public sealed class FeedCache(TimeProvider clock, LibraryEventInvalidator events
                 if (oldest is null) { return null; }
                 _bytes -= oldest.Value!.Bytes.Length;
                 oldest.Value = null;
+                oldest.Reason = RebuildReason.NotCached;
             }
 
             _bytes += bytes.Length;
@@ -85,6 +87,7 @@ public sealed class FeedCache(TimeProvider clock, LibraryEventInvalidator events
     {
         public SemaphoreSlim Gate { get; } = new(1, 1);
         public Entry? Value { get; set; }
+        public RebuildReason Reason { get; set; }
     }
 
     internal sealed record Entry(byte[] Bytes, string ETag, long Generation, long CreatedAt);
