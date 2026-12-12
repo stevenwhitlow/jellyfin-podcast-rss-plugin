@@ -135,7 +135,7 @@ public sealed class FeedTests
         var library = DispatchProxy.Create<ILibraryManager, EventLibrary>();
         var source = (EventLibrary)(object)library;
         var clock = new TestClock();
-        using var events = new LibraryEventInvalidator(library, NullLogger<LibraryEventInvalidator>.Instance);
+        using var events = new LibraryEventInvalidator(library, NullLogger<LibraryEventInvalidator>.Instance, clock);
         await events.StartAsync(default);
         var cache = new FeedCache(clock, events);
         var settings = Settings(Feed);
@@ -208,7 +208,7 @@ public sealed class FeedTests
     }
 
     [Fact]
-    public void FailuresAreSanitizedAndThrottledIndependentlyByFeedAndCategory()
+    public void FailuresAreSanitizedAndThrottledIndependentlyByFeedOperationAndCategory()
     {
         var clock = new TestClock();
         var log = new CaptureLogger();
@@ -223,14 +223,16 @@ public sealed class FeedTests
         Assert.Contains("AlbumRead", first);
         Assert.Contains("IOException", first);
         Assert.Contains(Feed.Id.ToString(), first);
-        diagnostics.Failure(Operation.RssGeneration, new InvalidOperationException(Token), Feed);
+        diagnostics.Failure(Operation.AlbumRead, new InvalidOperationException(Token), Feed);
         Assert.Contains("Unexpected", log.Messages[1]);
         var other = Feed with { Id = Guid.NewGuid() };
         diagnostics.Failure(Operation.AlbumRead, error, other);
         Assert.Contains(other.Id.ToString(), log.Messages[2]);
+        diagnostics.Failure(Operation.AudioDelivery, error, Feed);
+        Assert.Contains("AudioDelivery", log.Messages[3]);
         clock.Seconds = 60;
         diagnostics.Failure(Operation.AlbumRead, error, Feed);
-        Assert.Equal(first, log.Messages[3]);
+        Assert.Equal(first, log.Messages[4]);
         Assert.All(log.Messages, message =>
         {
             Assert.DoesNotContain(Token, message);
@@ -272,12 +274,46 @@ public sealed class FeedTests
         Assert.DoesNotContain(Token, log.Messages[1]);
     }
 
-    private sealed class CaptureLogger : ILogger<DeliveryDiagnostics>
+    [Fact]
+    public void DisabledWarningsDoNotConsumeThrottleWindows()
+    {
+        var log = new CaptureLogger { WarningsEnabled = false };
+        var diagnostics = new DeliveryDiagnostics(new TestClock(), log);
+        var metrics = new GenerationMetrics(TimeSpan.FromSeconds(6), default, default, 1, RebuildReason.NotCached);
+        diagnostics.FeedGenerated(Feed, metrics, 512);
+        diagnostics.Failure(Operation.AlbumRead, new LibraryUnavailableException(), Feed);
+        log.WarningsEnabled = true;
+        diagnostics.FeedGenerated(Feed, metrics, 512);
+        diagnostics.Failure(Operation.AlbumRead, new LibraryUnavailableException(), Feed);
+        Assert.Equal([LogLevel.Debug, LogLevel.Warning, LogLevel.Warning], log.Levels);
+    }
+
+    [Fact]
+    public async Task InvalidationSamplingDoesNotSuppressEvents()
+    {
+        var library = DispatchProxy.Create<ILibraryManager, EventLibrary>();
+        var source = (EventLibrary)(object)library;
+        var clock = new TestClock();
+        var log = new CaptureLogger();
+        using var events = new LibraryEventInvalidator(library, log, clock);
+        await events.StartAsync(default);
+        source.Change("ItemAdded");
+        clock.Seconds = 59;
+        source.Change("ItemUpdated");
+        Assert.Single(log.Messages);
+        clock.Seconds = 60;
+        source.Change("ItemRemoved");
+        Assert.Equal([LogLevel.Debug, LogLevel.Debug], log.Levels);
+        Assert.Equal(3, events.Generation);
+    }
+
+    private sealed class CaptureLogger : ILogger<DeliveryDiagnostics>, ILogger<LibraryEventInvalidator>
     {
         public List<string> Messages { get; } = [];
         public List<LogLevel> Levels { get; } = [];
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool WarningsEnabled { get; set; } = true;
+        public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.Warning || WarningsEnabled;
         public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter)
         {

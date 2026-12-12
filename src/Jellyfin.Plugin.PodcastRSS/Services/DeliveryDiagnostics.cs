@@ -25,18 +25,20 @@ internal readonly record struct GenerationMetrics(TimeSpan AlbumProcessing, Time
 public sealed class DeliveryDiagnostics(TimeProvider clock, ILogger<DeliveryDiagnostics> logger)
 {
     // Keys are server-owned configuration snapshots, never request slugs. Retired feeds can be collected.
-    private readonly ConditionalWeakTable<FeedDefinition, Dictionary<FailureKind, long>> _feeds = new();
-    private readonly Dictionary<FailureKind, long> _admin = [];
+    private readonly ConditionalWeakTable<FeedDefinition, Dictionary<(Operation, FailureKind), long>> _feeds = new();
+    private readonly Dictionary<(Operation, FailureKind), long> _admin = [];
 
-    private bool ShouldLog(FeedDefinition? feed, FailureKind kind)
+    private bool ShouldLog(FeedDefinition? feed, Operation operation, FailureKind kind, LogLevel level = LogLevel.Warning)
     {
+        if (!logger.IsEnabled(level)) return false;
+        var key = (operation, kind);
         var times = feed is null ? _admin : _feeds.GetOrCreateValue(feed);
         lock (times)
         {
             var now = clock.GetTimestamp();
-            if (times.TryGetValue(kind, out var last) && clock.GetElapsedTime(last, now) < TimeSpan.FromMinutes(1))
+            if (times.TryGetValue(key, out var last) && clock.GetElapsedTime(last, now) < TimeSpan.FromMinutes(1))
                 return false;
-            times[kind] = now;
+            times[key] = now;
             return true;
         }
     }
@@ -49,11 +51,12 @@ public sealed class DeliveryDiagnostics(TimeProvider clock, ILogger<DeliveryDiag
             OperationCanceledException => FailureKind.DeadlineExceeded,
             _ => FailureKind.Unexpected
         };
-        if (!ShouldLog(feed, kind)) return;
+        var level = kind == FailureKind.Unexpected ? LogLevel.Error : LogLevel.Warning;
+        if (!ShouldLog(feed, operation, kind, level)) return;
 
         // Exception messages, including inner exceptions, can contain paths and bearer URLs.
         var cause = error is LibraryUnavailableException { InnerException: { } inner } ? inner : error;
-        logger.Log(kind == FailureKind.Unexpected ? LogLevel.Error : LogLevel.Warning,
+        logger.Log(level,
             "Podcast RSS {Operation} failed for feed {FeedId}: {Category} ({ExceptionType}).",
             operation, feed?.Id, kind, cause.GetType().Name);
     }
@@ -61,8 +64,9 @@ public sealed class DeliveryDiagnostics(TimeProvider clock, ILogger<DeliveryDiag
     internal void FeedGenerated(FeedDefinition feed, GenerationMetrics metrics, int rssBytes)
     {
         var slow = metrics.Total >= TimeSpan.FromSeconds(5);
-        var level = slow && ShouldLog(feed, FailureKind.SlowGeneration) ? LogLevel.Warning : LogLevel.Debug;
-        if (!logger.IsEnabled(level)) return;
+        var level = slow && ShouldLog(feed, Operation.RssGeneration, FailureKind.SlowGeneration)
+            ? LogLevel.Warning : LogLevel.Debug;
+        if (level == LogLevel.Debug && !logger.IsEnabled(level)) return;
         logger.Log(level, "Podcast RSS feed {FeedId} generated in {TotalMs:F1} ms: album {AlbumMs:F1} ms, media inspection {MediaMs:F1} ms, RSS {RssMs:F1} ms. {Episodes} episodes, {RssBytes} bytes. Reason: {Reason}.",
             feed.Id, metrics.Total.TotalMilliseconds, metrics.AlbumProcessing.TotalMilliseconds,
             metrics.MediaInspection.TotalMilliseconds, metrics.RssGeneration.TotalMilliseconds,
@@ -71,10 +75,10 @@ public sealed class DeliveryDiagnostics(TimeProvider clock, ILogger<DeliveryDiag
 
     internal void FeedWarnings(FeedDefinition feed, PodcastAlbum album, bool undated)
     {
-        if ((album.IneligibleTracks != 0 || album.UnavailableTracks != 0) && ShouldLog(feed, FailureKind.SkippedTracks))
+        if ((album.IneligibleTracks != 0 || album.UnavailableTracks != 0) && ShouldLog(feed, Operation.AlbumRead, FailureKind.SkippedTracks))
             logger.LogWarning("Podcast RSS skipped tracks in feed {FeedId}: {Ineligible} ineligible, {Unavailable} unavailable, {Included} included.",
                 feed.Id, album.IneligibleTracks, album.UnavailableTracks, album.Episodes.Count);
-        if (undated && ShouldLog(feed, FailureKind.UndatedTracks))
+        if (undated && ShouldLog(feed, Operation.RssGeneration, FailureKind.UndatedTracks))
             logger.LogWarning("Podcast RSS omitted synthetic dates for invalid or ambiguous track numbering in feed {FeedId}.", feed.Id);
     }
 }
