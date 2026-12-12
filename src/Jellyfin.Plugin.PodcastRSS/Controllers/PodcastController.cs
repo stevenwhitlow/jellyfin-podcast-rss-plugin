@@ -60,7 +60,7 @@ public sealed class PodcastController(AlbumReader albums, FeedCache cache, Libra
                             diagnostics.FeedWarnings(feed, album, undated);
                             deadline.Token.ThrowIfCancellationRequested();
                             if (!IsRevisionCurrent(settings)) { continue; }
-                            entry = cache.Publish(slot, settings, bytes, tag, generation);
+                            entry = cache.Publish(slot, settings, bytes, tag, generation, metrics);
                             if (entry is null) { continue; }
                             diagnostics.FeedGenerated(feed, metrics, bytes.Length);
                         }

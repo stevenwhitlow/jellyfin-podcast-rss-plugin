@@ -8,8 +8,16 @@ namespace Jellyfin.Plugin.PodcastRSS;
 [Authorize(Policy = Policies.RequiresElevation)]
 [Route("PodcastRSS/Admin")]
 public sealed class ManagementController(AlbumReader albums, LibraryEventInvalidator invalidator,
-    DeliveryLimits limits, DeliveryDiagnostics diagnostics) : ControllerBase
+    DeliveryLimits limits, DeliveryDiagnostics diagnostics, FeedCache cache) : ControllerBase
 {
+    [HttpGet("Diagnostics")]
+    public IActionResult Diagnostics()
+    {
+        Response.Headers.CacheControl = "no-store";
+        var settings = Plugin.Instance?.FeedConfiguration.Current;
+        return settings is null ? NotFound() : Ok(new { feeds = cache.Diagnostics(settings) });
+    }
+
     [HttpGet("Albums")]
     public IActionResult Albums([FromQuery] Guid? libraryId, [FromQuery] string? search, [FromQuery] int offset = 0, [FromQuery] int limit = 50, CancellationToken cancellationToken = default)
     {

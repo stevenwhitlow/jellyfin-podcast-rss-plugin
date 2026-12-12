@@ -60,6 +60,7 @@ def smoke(options, root):
     config_route = f'/Plugins/{PLUGIN}/Configuration'
     rotate = '/PodcastRSS/Admin/Feeds/history/RotateToken'
     lookup = '/PodcastRSS/Admin/Albums'
+    diagnostics = '/PodcastRSS/Admin/Diagnostics'
     data = root / 'data'
     config = root / 'config'
     config_file = data / 'plugins/configurations/Jellyfin.Plugin.PodcastRSS.xml'
@@ -169,7 +170,7 @@ def smoke(options, root):
         request('/Users/New', 200, 'POST', {'Name': 'ordinary-user', 'Password': PASSWORD}, admin)
         ordinary = log_in('ordinary-user')
         assert admin and ordinary and admin != ordinary
-        for path in (config_route, lookup):
+        for path in (config_route, lookup, diagnostics):
             assert request(path)[0] in (401, 403)
             assert request(path, token=ordinary)[0] in (401, 403)
         for path in (config_route, rotate):
@@ -215,6 +216,8 @@ def smoke(options, root):
         secret = feeds(current)[0]['token']
         secrets.append(secret)
         assert len(secret) == 43 and current['instanceId'] == old['instanceId']
+        empty, headers = document(diagnostics, admin)
+        assert headers['cache-control'] == 'no-store' and not empty['feeds']
         rss = '/PodcastRSS/history/rss.xml'
         clean = '/PodcastRSS/other/rss.xml'
         authorized = rss + '?token=' + secret
@@ -242,6 +245,13 @@ def smoke(options, root):
         _, rss_headers, bytes_rss = check(200, headers={'Host': 'example.invalid', 'X-Forwarded-Host': 'example.invalid'})
         assert rss_headers['etag'] and 'private' in rss_headers['cache-control'] and rss_headers['referrer-policy'] == 'no-referrer'
         assert origin.encode() in bytes_rss and b'example.invalid' not in bytes_rss
+        report, _ = document(diagnostics, admin)
+        assert secret not in json.dumps(report)
+        entry = next(item for item in feeds(report) if item['feedId'] == feeds(current)[0]['feedId'])
+        assert entry['rssBytes'] == len(bytes_rss) and entry['episodeCount'] == 1
+        assert entry['generatedAt'] and entry['reason'] in ('NotCached', 'LibraryChanged')
+        assert abs(entry['durationMs'] - sum(entry[key] for key in
+                   ('albumProcessingMs', 'mediaInspectionMs', 'rssGenerationMs'))) < 0.001
         _, head, body = check(200, method='HEAD')
         assert not body and int(head['content-length']) == len(bytes_rss)
         check(304, headers={'If-None-Match': 'W/' + rss_headers['etag']})

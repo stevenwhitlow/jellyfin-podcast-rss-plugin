@@ -119,25 +119,39 @@ public sealed class FeedTests
         var generation = events.Generation;
         clock.Seconds = 2;
         source.Change("ItemUpdated");
-        Assert.Null(cache.Publish(slot, settings, [1, 2], "etag", generation));
+        Assert.Null(cache.Publish(slot, settings, [1, 2], "etag", generation, default));
+        Assert.Empty(cache.Diagnostics(settings));
 
         generation = events.Generation;
         clock.Seconds = 14; // A 12-second build exceeds the 10-second reuse lifetime.
-        var fresh = cache.Publish(slot, settings, [1, 2], "etag", generation);
+        var metrics = new GenerationMetrics(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(9),
+            TimeSpan.FromSeconds(1), 42, slot.Reason);
+        var fresh = cache.Publish(slot, settings, [1, 2], "etag", generation, metrics);
         Assert.NotNull(fresh);
+        var snapshot = Assert.Single(cache.Diagnostics(settings));
+        Assert.Equal(Feed.Id, snapshot.FeedId);
+        Assert.Equal(12000, snapshot.DurationMs);
+        Assert.Equal(9000, snapshot.MediaInspectionMs);
+        Assert.Equal(42, snapshot.EpisodeCount);
+        Assert.Equal(2, snapshot.RssBytes);
+        Assert.Equal("NotCached", snapshot.Reason);
+        Assert.Empty(cache.Diagnostics(Settings(Feed, 2)));
         clock.Seconds = 23;
         Assert.Same(fresh, cache.Find(slot, settings));
         clock.Seconds = 24;
+        Assert.Empty(cache.Diagnostics(settings));
         Assert.Null(cache.Find(slot, settings));
         Assert.Equal(RebuildReason.Expired, slot.Reason);
-        Assert.NotNull(cache.Publish(slot, settings, [3], "etag", generation));
+        Assert.NotNull(cache.Publish(slot, settings, [3], "etag", generation, metrics with { Reason = slot.Reason }));
+        Assert.Equal("Expired", Assert.Single(cache.Diagnostics(settings)).Reason);
         source.Change("ItemRemoved");
+        Assert.Empty(cache.Diagnostics(settings));
         Assert.Null(cache.Find(slot, settings));
         Assert.Null(cache.Find(slot, settings)); // Recheck under the rebuild gate.
         Assert.Equal(RebuildReason.LibraryChanged, slot.Reason);
         cache.Advance(2);
         Assert.Null(cache.GetSlot(settings, Feed));
-        Assert.Null(cache.Publish(slot, settings, [4], "etag", events.Generation));
+        Assert.Null(cache.Publish(slot, settings, [4], "etag", events.Generation, default));
         var revision2 = Settings(Feed, 2);
         Assert.NotSame(slot, cache.GetSlot(revision2, Feed));
         await events.StopAsync(default);
