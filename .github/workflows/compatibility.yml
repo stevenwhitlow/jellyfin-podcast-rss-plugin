@@ -1,0 +1,118 @@
+name: Published plugin compatibility
+on:
+  schedule:
+    - cron: '17 8 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Retest even if this combination already passed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: podcastrss-compatibility
+  cancel-in-progress: false
+
+jobs:
+  compatibility:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Discover the catalog and latest stable server
+        id: discover
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          blob=$(gh api "repos/$GITHUB_REPOSITORY/contents?ref=main" | jq -er '
+            if type != "array" or length == 0 or any(.[]; (.name | type) != "string")
+            then error("Invalid root listing") else map(select(.name == "manifest.json")) end |
+            if length == 0 then "absent"
+            elif length == 1 and .[0].type == "file" and (.[0].sha | test("^[0-9a-f]{40}\\z")) then .[0].sha
+            else error("Unexpected catalog path") end')
+          if [[ $blob == absent ]]; then
+            echo 'No published catalog yet' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/blobs/$blob" |
+            jq -er 'select(.encoding == "base64") | .content' | base64 --decode |
+            jq -esc --arg repo "$GITHUB_REPOSITORY" '
+              def version: test("^[0-9]+([.][0-9]+){3}\\z");
+              def numeric: .version | split(".") | map(tonumber);
+              def valid:
+                (.version | version) and (.targetAbi | version) and
+                (.changelog | type == "string") and (.timestamp | type == "string" and length > 0) and
+                (.checksum | test("^[0-9a-f]{32}\\z")) and
+                (.sourceUrl == "https://github.com/\($repo)/releases/download/v\(.version)/PodcastRSS.zip");
+              select(length == 1) | .[0] |
+              select(type == "array" and length == 1 and .[0].guid == "8c56bacb-8850-4fd6-a953-2f46062b639e") |
+              .[0].versions | select(type == "array" and length > 0 and all(.[]; valid)) |
+              select(length == (unique_by(numeric) | length)) | max_by(numeric)')
+          plugin=$(jq -er '.version' <<< "$latest")
+          checksum=$(jq -er '.checksum' <<< "$latest")
+          server=$(gh api repos/jellyfin/jellyfin/releases/latest | jq -er '
+            select(.draft == false and .prerelease == false) | .tag_name |
+            select(test("^v[0-9]+[.][0-9]+([.][0-9]+)?\\z")) | ltrimstr("v")')
+          printf 'server=%s\nplugin=%s\nchecksum=%s\n' "$server" "$plugin" "$checksum" >> "$GITHUB_OUTPUT"
+          echo "Podcast RSS $plugin on Jellyfin $server" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Look up successful smoke test
+        id: verified
+        if: steps.discover.outputs.server != ''
+        uses: actions/cache/restore@v5
+        with:
+          lookup-only: true
+          path: ${{ runner.temp }}/podcastrss-verified
+          key: compatibility-v1-jellyfin-${{ steps.discover.outputs.server }}-plugin-${{ steps.discover.outputs.checksum }}
+
+      - name: Decide whether to test
+        id: decision
+        if: steps.discover.outputs.server != ''
+        env:
+          HIT: ${{ steps.verified.outputs.cache-hit }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [[ $FORCE == true ]]; then
+            echo 'Forced retest' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ $HIT == true ]]; then
+            echo 'Already verified; skipping downloads' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          else
+            echo 'Testing unverified combination' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo 'test=true' >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v6
+        if: steps.decision.outputs.test == 'true'
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify and smoke-test the published ZIP
+        id: smoke
+        if: steps.decision.outputs.test == 'true'
+        env:
+          PLUGIN: ${{ steps.discover.outputs.plugin }}
+          SERVER: ${{ steps.discover.outputs.server }}
+          CHECKSUM: ${{ steps.discover.outputs.checksum }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/PodcastRSS.zip"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/v$PLUGIN/PodcastRSS.zip" -o "$archive"
+          printf '%s  %s\n' "$CHECKSUM" "$archive" | md5sum --check
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg libicu74
+          bash scripts/smoke-jellyfin.sh "$archive" "$SERVER"
+          echo "$SERVER $CHECKSUM" > "$RUNNER_TEMP/podcastrss-verified"
+          echo 'Compatibility smoke test passed' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remember successful verification
+        if: steps.smoke.outcome == 'success' && steps.verified.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/podcastrss-verified
+          key: ${{ steps.verified.outputs.cache-primary-key }}
