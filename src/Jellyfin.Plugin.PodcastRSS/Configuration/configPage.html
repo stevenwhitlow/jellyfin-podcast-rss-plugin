@@ -40,6 +40,10 @@
             font-weight: 600;
         }
 
+        #PodcastRSSConfigPage [data-control="editor"] {
+            min-inline-size: 0;
+        }
+
         #PodcastRSSConfigPage [data-control="feedList"] {
             display: grid;
             grid-template-columns: minmax(0, 1fr);
@@ -375,7 +379,7 @@
                 control('urlActions').hidden = !editingUrl;
                 control('saveUrl').disabled = readOnly;
                 control('allowInsecureHttp').disabled = readOnly;
-                control('feeds').disabled = readOnly || Boolean(editor) || editingUrl;
+                control('feeds').disabled = readOnly || editingUrl;
                 control('editor').disabled = readOnly || !editor;
                 control('reload').disabled = busy || editingUrl;
             }
@@ -446,11 +450,9 @@
                 body.setAttribute('aria-live', 'polite');
                 details.append(textElement('summary', 'Diagnostics'), body);
                 details.addEventListener('toggle', () => {
-                    feed.diagnosticsOpen = details.open;
                     control('refreshDiagnostics').hidden = !control('feedList').querySelector('.podcastDiagnostics[open]');
                     if (details.open) void showDiagnostics(body, settings);
                 });
-                details.open = Boolean(feed.diagnosticsOpen);
                 return details;
             }
 
@@ -494,6 +496,24 @@
                 }
             }
 
+            function renderIdentity(identity, feed) {
+                const album = albums.get(guid(feed.albumId));
+                const title = textElement('h3', album?.name || feed.slug);
+                title.id = 'PodcastRSSFeed-' + feed.slug;
+                const metadata = textElement('p', '');
+                metadata.className = 'fieldDescription';
+                if (album?.name) metadata.append(textElement('code', feed.slug), ' · ');
+                metadata.append(feed.type === 'serial' ? 'Serial' : 'Episodic');
+                identity.replaceChildren(title, metadata);
+                const source = album?.name ? describeAlbumDetails(album) : albumLabel(feed.albumId);
+                if (source) {
+                    const details = document.createElement('p');
+                    details.append(source);
+                    details.className = 'fieldDescription';
+                    identity.append(details);
+                }
+            }
+
             function renderFeeds() {
                 const list = control('feedList');
                 list.replaceChildren();
@@ -503,28 +523,13 @@
                 for (const feed of config.feeds) {
                     const card = document.createElement('section');
                     card.className = 'podcastFeedCard paperList';
-                    const album = albums.get(guid(feed.albumId));
-                    const title = textElement('h3', album?.name || feed.slug);
-                    title.id = 'PodcastRSSFeed-' + feed.slug;
-                    card.setAttribute('aria-labelledby', title.id);
+                    card.setAttribute('aria-labelledby', 'PodcastRSSFeed-' + feed.slug);
 
                     const header = document.createElement('header');
                     header.className = 'podcastFeedHeader';
                     const identity = document.createElement('div');
                     identity.className = 'podcastFeedIdentity';
-                    const type = feed.type === 'serial' ? 'Serial' : 'Episodic';
-                    const metadata = textElement('p', '');
-                    metadata.className = 'fieldDescription';
-                    if (album?.name) metadata.append(textElement('code', feed.slug), ' · ');
-                    metadata.append(type);
-                    identity.append(title, metadata);
-                    const source = album?.name ? describeAlbumDetails(album) : albumLabel(feed.albumId);
-                    if (source) {
-                        const details = document.createElement('p');
-                        details.append(source);
-                        details.className = 'fieldDescription';
-                        identity.append(details);
-                    }
+                    renderIdentity(identity, feed);
 
                     const controls = document.createElement('div');
                     controls.className = 'podcastFeedControls';
@@ -532,7 +537,7 @@
                     const state = textElement('span', enabled ? 'Enabled' : feed.enabled ? 'Disabled globally' : 'Disabled');
                     state.className = 'podcastFeedStatus';
                     if (enabled) state.classList.add('podcastFeedStatusEnabled');
-                    controls.append(state, button('Edit feed', () => openEditor(feed), 'button-submit'));
+                    controls.append(state, button('Edit feed', () => openEditor(feed, card), 'button-submit'));
                     header.append(identity, controls);
                     card.append(header);
 
@@ -621,15 +626,28 @@
                     }
                 }
                 if (loaded && config === settings) {
-                    renderFeeds();
+                    // Keep the inline editor and open diagnostics mounted during album lookup.
+                    control('feedList').querySelectorAll('.podcastFeedIdentity').forEach((identity, index) => {
+                        renderIdentity(identity, settings.feeds[index]);
+                    });
                     if (editor) showSelection();
                 }
             }
 
+            function setFeedActionsDisabled(disabled) {
+                control('add').disabled = disabled;
+                for (const button of control('feedList').querySelectorAll('.podcastFeedCard button')) {
+                    button.disabled = disabled;
+                }
+            }
+
             function closeEditor() {
+                if (editor) setFeedActionsDisabled(false);
                 editor = null;
                 ++albumRequest;
-                control('editor').hidden = true;
+                const panel = control('editor');
+                panel.hidden = true;
+                if (panel.parentElement === control('feedList')) control('feeds').after(panel);
                 control('albumList').replaceChildren();
                 updateControls();
             }
@@ -789,8 +807,10 @@
                 control('noAuthWarning').hidden = control('authMode').value !== 'none';
             }
 
-            function openEditor(original) {
+            function openEditor(original, card) {
                 editor = { original, albumId: original?.albumId };
+                if (card) card.after(control('editor'));
+                setFeedActionsDisabled(true);
                 control('editorHeading').textContent = original ? 'Edit feed' : 'Add feed';
                 control('editorStatus').textContent = '';
                 control('editor').hidden = false;
@@ -930,8 +950,8 @@
                 } catch (error) {
                     if (committed) {
                         stale = true;
-                        control('feedList').replaceChildren();
                         closeEditor();
+                        control('feedList').replaceChildren();
                         resetUrlEditor();
                         control('status').textContent = 'The change was saved, but committed settings could not be loaded. Reload settings before making another change.';
                     } else if (error?.status === 409) {
