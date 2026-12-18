@@ -325,11 +325,20 @@ def smoke(options, root):
             config_file.rmdir()
             config_file.write_bytes(saved)
 
+        for invalid in ('/', 'https://example.com/a//b/', 'https://example.com/../'):
+            request(config_route, 400, 'POST', {**rotated, 'enabled': False, 'publicBaseUrl': invalid}, admin)
+        for base in ('https://jellyfin.example.com', 'https://example.com/jellyfin'):
+            for suffix in ('', '/', '///'):
+                request(config_route, 204, 'POST', {**rotated, 'publicBaseUrl': base + suffix}, admin)
+                rotated = config_get(admin)
+                assert rotated['publicBaseUrl'] == base
+                assert ET.fromstring(request(new_url, 200)[2]).findtext('./channel/link') == base + new_url
+
         insecure_base = 'http://192.0.2.10:8096' + base_path
         insecure = {**rotated, 'publicBaseUrl': insecure_base}
         request(config_route, 400, 'POST', insecure, admin)
         assert config_get(admin)['revision'] == rotated['revision']
-        request(config_route, 204, 'POST', {**insecure, 'allowInsecureHttp': True}, admin)
+        request(config_route, 204, 'POST', {**insecure, 'allowInsecureHttp': True, 'publicBaseUrl': insecure_base + '/'}, admin)
         assert config_get(admin)['allowInsecureHttp']
         assert ET.fromstring(request(new_url, 200)[2]).findtext('./channel/link') == insecure_base + new_url
     with host():

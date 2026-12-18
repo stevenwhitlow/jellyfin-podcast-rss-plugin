@@ -45,7 +45,7 @@ The release ZIP is written to `dist/PodcastRSS.zip`. It contains only the plugin
 > Some apps fetch user-added feeds server-side instead of client-side. For these apps to work, your Jellyfin server must be accessible to the open internet. Alternatively, you could expose only the files served by this plugin, inside e.g. `https://jellyfin.example.com/PodcastRSS/`.
 
 1. Open the plugin settings page.
-2. Choose **Edit URL**, enter the external address podcast clients can reach (e.g. `https://jellyfin.example.com`) and select **Save URL**. Don't add a trailing slash.
+2. Choose **Edit URL**, enter the external address podcast clients can reach (e.g. `https://jellyfin.example.com`) and select **Save URL**.
 3. Choose **Add feed**, select a music album, confirm the slug, choose the feed type and date policy, and save the feed.
 4. Choose the authentication mode. **Secret token** is the default. **None** should be used only for deployments where access to the Jellyfin instance is restricted to trusted networks.
 5. Turn on **Enable Podcast RSS**, save settings, and copy the subscription URL into your podcast app of choice.

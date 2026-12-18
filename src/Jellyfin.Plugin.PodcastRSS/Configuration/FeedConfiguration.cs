@@ -15,6 +15,7 @@ public sealed class ConfigurationException : Exception
 
 public sealed class FeedConfiguration
 {
+    private const int MaxBaseUrlLength = 2048;
     private static readonly FrozenSet<string> Categories = new[]
     {
         "Arts", "Business", "Comedy", "Education", "Fiction", "Government", "History", "Health & Fitness",
@@ -102,7 +103,11 @@ public sealed class FeedConfiguration
                 entries.Add(entry);
             }
 
-            var candidate = new PluginConfiguration { SchemaVersion = 1, Revision = checked(_stored.Revision!.Value + 1), InstanceId = _stored.InstanceId, Enabled = input.Enabled, PublicBaseUrl = input.PublicBaseUrl ?? string.Empty, AllowInsecureHttp = input.AllowInsecureHttp, RssCacheLifetimeSeconds = input.RssCacheLifetimeSeconds, MaxConcurrentStreams = input.MaxConcurrentStreams, Feeds = entries.ToArray() };
+            var baseUrl = input.PublicBaseUrl ?? string.Empty;
+            // A slash-only value must not become an unset URL when the plugin is disabled.
+            if (baseUrl.Length <= MaxBaseUrlLength && baseUrl.TrimEnd('/') is { Length: > 0 } normalized)
+                baseUrl = normalized;
+            var candidate = new PluginConfiguration { SchemaVersion = 1, Revision = checked(_stored.Revision!.Value + 1), InstanceId = _stored.InstanceId, Enabled = input.Enabled, PublicBaseUrl = baseUrl, AllowInsecureHttp = input.AllowInsecureHttp, RssCacheLifetimeSeconds = input.RssCacheLifetimeSeconds, MaxConcurrentStreams = input.MaxConcurrentStreams, Feeds = entries.ToArray() };
             ValidateStored(candidate);
             Commit(candidate);
         }
@@ -202,7 +207,7 @@ public sealed class FeedConfiguration
     private static bool ValidBaseUrl(string? s, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? url)
     {
         url = null;
-        if (string.IsNullOrEmpty(s) || s.Length > 2048 || s.EndsWith('/') || s.Any(ch => char.IsWhiteSpace(ch) || char.IsControl(ch))
+        if (string.IsNullOrEmpty(s) || s.Length > MaxBaseUrlLength || s.EndsWith('/') || s.Any(ch => char.IsWhiteSpace(ch) || char.IsControl(ch))
             || s.Contains('\\') || s.Contains('?') || s.Contains('#')
             || !(s.StartsWith("https://", StringComparison.Ordinal) || s.StartsWith("http://", StringComparison.Ordinal))
             || !Uri.TryCreate(s, UriKind.Absolute, out var u) || string.IsNullOrEmpty(u.Host)
