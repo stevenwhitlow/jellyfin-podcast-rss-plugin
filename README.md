@@ -1,8 +1,10 @@
 # Jellyfin Podcast RSS Plugin
 
-A Jellyfin plugin to publish Jellyfin music albums as RSS podcast feeds, allowing users to subscribe to it in external podcast apps (Apple Podcasts, etc). Each track becomes an episode in your podcast app.
+A Jellyfin plugin to publish Jellyfin music albums as RSS podcast feeds, allowing you or other users to subscribe to them in external podcast apps (Apple Podcasts, etc). Each track becomes an episode in your podcast app.
 
-The plugin runs inside Jellyfin to generate the RSS feed and serve the audio to external clients. No separate service needs to be set up, and listeners don’t need a Jellyfin account. Thus, a normal podcast app can subscribe, stream, seek, and download the original audio without a Jellyfin account.
+The Podcast RSS plugin runs inside Jellyfin to generate the RSS feed and serve the audio to external clients. It also keeps the generated RSS feeds automatically updated when the contents of their underlying albums change: a track newly added to a tracked album becomes a new episode in your external podcast app.
+
+No separate service needs to be set up, and listeners don’t need a Jellyfin account. With the plugin, regular podcast apps can subscribe, stream, seek, and download the original audio even though they lack the ability to sign into your Jellyfin server.
 
 ![Podcast RSS global settings and feed cards for The Science of Deduction and A Study in Scarlet](docs/images/podcast-rss-holmes-settings.png)
 
@@ -16,7 +18,7 @@ The plugin runs inside Jellyfin to generate the RSS feed and serve the audio to 
 - Publish a Jellyfin music album as an RSS podcast feed. Each track becomes an episode.
 - Stream original MP3 and AAC (M4A/M4B) audio directly from Jellyfin in your podcast app.
 - The plugin automatically updates your podcast feed when the underlying Jellyfin album changes.
-- Optionally protect feeds with a secret token to only allow authenticated requests if your Jellyfin instance is accessible from the open internet.
+- Optionally, protect feeds with a secret token to ensure access is restricted to authenticated requests. This is primarily useful if your Jellyfin instance is accessible from the open internet.
 
 ## Installation
 
