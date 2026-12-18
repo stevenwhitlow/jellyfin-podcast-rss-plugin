@@ -6,10 +6,10 @@ The Podcast RSS plugin runs inside Jellyfin to generate the RSS feed and serve t
 
 No separate service needs to be set up, and listeners don’t need a Jellyfin account. With the plugin, regular podcast apps can subscribe, stream, seek, and download the original audio even though they lack the ability to sign into your Jellyfin server.
 
-![Podcast RSS global settings and feed cards for The Science of Deduction and A Study in Scarlet](docs/images/podcast-rss-holmes-settings.png)
+The plugin allows you to specify whether each podcast is serial or episodic and sets episode dates automatically based on the date metadata associated with the track in Jellyfin, or, as an alternative fallback, based on the track order.  
 
 >[!NOTE]
->This plugin generates RSS feeds and serves audio from your Jellyfin server to external apps that support RSS feeds. You cannot download external RSS feeds or their associated content to your Jellyfin server using this plugin. 
+>This plugin generates RSS feeds and serves audio from your Jellyfin server to external apps that support RSS feeds. It doesn't work the other way: you cannot download external RSS feeds or their associated content to your Jellyfin server using this plugin. 
 
 ![Podcast RSS flow from a Jellyfin music album to an external podcast app](docs/podcast-flow.svg)
 
@@ -19,6 +19,10 @@ No separate service needs to be set up, and listeners don’t need a Jellyfin ac
 - Stream original MP3 and AAC (M4A/M4B) audio directly from Jellyfin in your podcast app.
 - The plugin automatically updates your podcast feed when the underlying Jellyfin album changes.
 - Optionally, protect feeds with a secret token to ensure access is restricted to authenticated requests. This is primarily useful if your Jellyfin instance is accessible from the open internet.
+
+## Screenshot
+
+![Podcast RSS global settings and feed cards for The Science of Deduction and A Study in Scarlet](docs/images/podcast-rss-holmes-settings.png)
 
 ## Installation
 
