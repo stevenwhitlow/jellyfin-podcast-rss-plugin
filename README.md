@@ -26,6 +26,26 @@ The plugin allows you to specify whether each podcast is serial or episodic and 
 
 ## Installation
 
+### Install from the plugin catalog (recommended)
+
+1. In Jellyfin, go to **Dashboard → Plugins → Repositories** and select **Manage Repositories**, and then **+ New Repository**.
+2. Enter `Podcast RSS` as the repository name, paste the following URL into **Repository URL**, and select **Save**:
+
+   ```text
+   https://raw.githubusercontent.com/stevenwhitlow/jellyfin-podcast-rss-plugin/main/manifest.json
+   ```
+
+3. Go to **Dashboard → Plugins → Catalog**, select **Podcast RSS**, and choose **Install**.
+4. Restart Jellyfin, then open **Dashboard → Plugins → Podcast RSS** to [configure your feeds](#configure).
+
+If you installed the plugin manually, you can add the repository without uninstalling it. 
+
+### Manual install
+
+1. Stop Jellyfin.
+2. Extract the release ZIP into a dedicated folder under Jellyfin's plugin directory.
+3. Start Jellyfin and open **Dashboard → Plugins → Podcast RSS**.
+
 ### Build from source
 
 ```sh
@@ -34,13 +54,7 @@ dotnet test -c Release --no-restore
 bash scripts/package.sh
 ```
 
-The release ZIP is written to `dist/PodcastRSS.zip`. It contains only the plugin DLL and `meta.json`.
-
-### Manual install
-
-1. Stop Jellyfin.
-2. Extract the ZIP into a dedicated folder under Jellyfin's plugin directory.
-3. Start Jellyfin and open **Dashboard → Plugins → Podcast RSS**.
+The release ZIP is written to `dist/PodcastRSS.zip`. It contains only the plugin DLL and `meta.json`. The plugin can then be installed manually.
 
 ## Configure
 >[!TIP]
